@@ -249,6 +249,27 @@ def test_a_thread_serves_only_what_it_had_said_by_the_cutoff(
     assert view.total_documents == 1
 
 
+def test_a_comment_asked_for_by_id_is_cut_like_the_page(engine: Engine, fake: FakeGitHub) -> None:
+    """`--comment ID` addresses one row, and an id is easy to hold: it is in every URL and
+    every case record. Under a cutoff the comment written afterwards did not exist yet."""
+    pr = fake.add_pr(1, body="the opening, as reported")
+    fake.add_comment(pr, 100, "an early observation", created_at=BEFORE)
+    fake.add_comment(pr, 101, "the fix, explained afterwards", created_at=AFTER)
+    _index(engine, fake, 1)
+    backend = open_backend(engine)
+
+    future = backend.thread(REPO, 1, comment="101", before=CUTOFF)
+    assert future.comment_status == "absent"
+    assert future.comments == ()
+
+    early = backend.thread(REPO, 1, comment="100", before=CUTOFF)
+    assert early.comment_status == "served"
+    assert [c.snippet for c in early.comments] == ["an early observation"]
+
+    # Uncut, the same id is served: the test above is the cutoff's doing, not a lookup miss.
+    assert backend.thread(REPO, 1, comment="101").comment_status == "served"
+
+
 def test_a_thread_opened_after_the_cutoff_is_not_found_rather_than_empty(
     engine: Engine, fake: FakeGitHub
 ) -> None:

@@ -20,6 +20,10 @@ The client and daemon must run the same version.
   matches more than one class is reported (`definitions_matching`, "N definitions match
   this qualifier") rather than served as the only answer, and a miscased qualifier's 404
   suggests the definition it may mean.
+- `thread N --comment ID` honours the cutoff: under `before` (or a pinned daemon) a comment
+  written at or after it answers `absent`, as the page does, instead of being served whole.
+- `why` reads review comments and review bodies of its own repository only. A PR number
+  matched across repositories, so `trl#N`'s blame could quote `transformers#N`'s review.
 
 ## [0.3.20] - 2026-11-22
 

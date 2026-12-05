@@ -361,6 +361,26 @@ def test_why_widens_past_the_line_and_says_which_level_answered(client, argued) 
     assert payload["reviews"][0]["state"] == "APPROVED"
 
 
+def test_why_reads_the_argument_of_its_own_repository_only(client, engine, argued) -> None:
+    """A pull-request number is an address within one repository: `other#1`'s review of a
+    file with the same path is not what `owner/name#1` argued (D2 audit)."""
+    other = FakeGitHub("other/name")
+    pr = other.add_pr(1, title="an unrelated change")
+    other.add_review_comment(
+        pr, 950, "a reviewer in another project", path="src/modeling_llama.py", line=2
+    )
+    other.add_review(pr, 951, "another project's approval", state="APPROVED")
+    with other.client() as github:
+        index_thread(engine, github, "other/name", 1)
+
+    params = {"path": "src/modeling_llama.py", "line": 2, "repo": REPO}
+    payload = client.get("/api/v1/why", params=params).json()
+
+    assert payload["anchored"] == []
+    assert [c["line"] for c in payload["on_file"]] == [400]
+    assert [r["text"] for r in payload["reviews"]] == ["approving, but check the fullgraph case"]
+
+
 def test_why_returns_the_lines_revisions_not_only_its_last_touch(client, clone_root) -> None:
     """Blame names the last commit; on a reformatted line that is a refactor standing in
     front of the pull request that decided anything (#57)."""
