@@ -143,6 +143,22 @@ files:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 2Gi}
 
+# `relored authority` over every repository in `poll.repos`, weekly.
+#
+# The poller never re-resolves who is a maintainer, so without this a person who
+# gains write access after the last manual run stays `reported` for ever and drops
+# out of rationale/precedent answers. Cheap: logins are re-checked at most every
+# 30 days and only documents whose tier moved are re-derived.
+authority:
+  enabled: true
+  # Sunday, after the nightly backup (03:00) and files pass (04:00).
+  schedule: "0 5 * * 0"
+  historyLimit: 3
+  backoffLimit: 2
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 2Gi}
+
 # Section 6.2's bot-account list. `user.type == "Bot"` catches the accounts GitHub
 # knows are apps; these are the ones it does not. `HuggingFaceDocBuilderDev`
 # presents as `User` / `MEMBER`, so without listing it that account's boilerplate
