@@ -977,7 +977,7 @@ class SearchBackend(ABC):
                     origin_declined=str(getattr(origin, "declined", "") or ""),
                 )
             at_line, on_file, reviews, level = _argument(
-                conn, number, path, line, window, before=before
+                conn, repo, number, path, line, window, before=before
             )
         return WhyView(
             repo=repo,
@@ -1391,7 +1391,9 @@ class SearchBackend(ABC):
         if comment.strip():
             # One addressed document, served whole, and it short-circuits everything the
             # page would have computed. Nothing here selects: the caller named the row.
-            served, status = self._one_comment(conn, thread, comment.strip(), passages)
+            served, status = self._one_comment(
+                conn, thread, comment.strip(), passages, before=before
+            )
             return _Comments(
                 hits=served,
                 total=total,
@@ -1477,7 +1479,13 @@ class SearchBackend(ABC):
         )
 
     def _one_comment(
-        self, conn: Any, thread: Any, comment: str, passages: dict[tuple[str, str], int]
+        self,
+        conn: Any,
+        thread: Any,
+        comment: str,
+        passages: dict[tuple[str, str], int],
+        *,
+        before: dt.datetime | None = None,
     ) -> tuple[tuple[Hit, ...], str]:
         """One comment, whole, by the id the page prints beside it (huggingface/relore#71).
 
@@ -1503,6 +1511,11 @@ class SearchBackend(ABC):
         bot's, so section 6.2 excluded it). A caller cannot tell the last two apart from
         outside, and they are opposite next actions -- stop looking, or ask
         ``search --trust machine``.
+
+        **The cutoff applies here too.** A comment written at or after ``before`` did not
+        exist yet, so it answers ``absent`` -- the same as a thread opened after the cutoff
+        answers 404 -- and never ``served``. Without this, an id the caller already holds
+        (a URL, a case record) read a post-cutoff comment whole through a pinned daemon.
         """
 
         def whole(tiers: tuple[str, ...]) -> list[Any]:
@@ -1523,6 +1536,7 @@ class SearchBackend(ABC):
                         s.documents.c.source_type.notin_(("title", "body")),
                         s.documents.c.source_id == comment,
                         s.documents.c.trust.in_(tiers),
+                        *written_before(before),
                     )
                     .order_by(s.documents.c.chunk_index.asc())
                 )
@@ -1750,6 +1764,7 @@ def _number_from_summary(summary: str) -> int | None:
 
 def _argument(
     conn: Any,
+    repo: str,
     number: int,
     path: str,
     line: int,
@@ -1774,6 +1789,9 @@ def _argument(
     Filtered in Python rather than in SQL: the anchor lives in ``documents.metadata``, and
     reaching into JSON is the one thing ``test_no_dialect_leak`` forbids the store from
     doing. A thread's review rows are tens of rows, so the cost is nothing.
+
+    Scoped to ``repo``: a pull-request number is only an address within one repository, and
+    an unscoped match let ``trl#N``'s blame read ``transformers#N``'s review comments.
     """
     rows = conn.execute(
         select(
@@ -1787,6 +1805,7 @@ def _argument(
         )
         .select_from(s.documents.join(s.threads, s.documents.c.thread_id == s.threads.c.id))
         .where(
+            s.threads.c.repo == repo,
             s.threads.c.github_number == number,
             s.documents.c.source_type.in_(("review_comment", "review")),
             *written_before(before),
