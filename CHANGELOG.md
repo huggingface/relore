@@ -6,6 +6,13 @@ The client and daemon must run the same version.
 
 ## [Unreleased]
 
+### Added
+
+- A weekly `authority` CronJob in the chart (`authority.enabled`, default on): runs
+  `relored authority` over every polled repository so people who gained write access since
+  the last manual run stop being indexed as `reported`. Only threads whose tier moved are
+  re-derived.
+
 ## [0.3.20] - 2026-11-22
 
 ### Added

@@ -1,0 +1,90 @@
+{{- if and .Values.authority.enabled .Values.poll.repos }}
+#------------------------------------------------------------------------------
+# `relored authority` on a schedule -- section 6.2's maintainer resolution.
+#
+# **Why this exists.** A poller never re-resolves authority (`ingest/poll.py`
+# reads the stored `repo_authority` map), and `trust` is derived at index time
+# from that map. So a person who became a maintainer after the last manual
+# `relored authority` run is indexed as `reported`, and rationale/precedent
+# queries -- which answer from the `authoritative` tier -- drop everything they
+# write. The gap only grows while a repository is polled.
+#
+# **Why it is cheap.** The pass re-checks a login at most every
+# `REFRESH_AFTER` (30 days), resolves only `MEMBER` authors, and re-derives only
+# the threads whose author's tier actually moved -- no full `derive` is needed.
+#
+# Sequential inside one Job, like the `files` pass: the permission API spends the
+# same token's budget, so concurrent passes would contend for it.
+#------------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "name" . }}-authority
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "labels.standard" . | nindent 4 }}
+    component: authority
+spec:
+  schedule: {{ .Values.authority.schedule | quote }}
+  # Never two authority passes at once.
+  concurrencyPolicy: Forbid
+  # A late start is still worth running; a missed window costs only the delay.
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: {{ .Values.authority.historyLimit }}
+  failedJobsHistoryLimit: {{ .Values.authority.historyLimit }}
+  jobTemplate:
+    spec:
+      # Re-running is safe: fresh logins are skipped and only moved tiers rewrite.
+      backoffLimit: {{ .Values.authority.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            {{- include "labels.standard" . | nindent 12 }}
+            component: authority
+          annotations:
+            checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+        spec:
+          restartPolicy: OnFailure
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: authority
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  # Sequential, and a failure on one repository must not skip the
+                  # rest: record it, carry on, fail the Job at the end so the
+                  # failure is visible in `kubectl get cronjob` rather than only in
+                  # a log nobody reads.
+                  rc=0
+                  {{- range $repo := .Values.poll.repos }}
+                  echo "== {{ $repo }} =="
+                  relored {{ if ge (int $.Values.verbosity) 1 }}-v {{ end }}authority \
+                    --repo {{ $repo | quote }} || rc=1
+                  {{- end }}
+                  exit $rc
+              envFrom:
+                - configMapRef:
+                    name: {{ include "name" . }}-config
+                - secretRef:
+                    name: {{ .Values.existingSecret }}
+              env:
+                # Before the URL, same reason as every other workload here:
+                # Kubernetes expands `$(VAR)` only from the container's own `env`
+                # list, never from `envFrom`, so taking the password from the
+                # Secret via `envFrom` alone ships the literal `$(POSTGRES_PASSWORD)`
+                # in the connection string -- and fails at connect time, not at
+                # render time.
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.existingSecret }}
+                      key: POSTGRES_PASSWORD
+                - name: RELORE_DATABASE_URL
+                  value: {{ include "relore.databaseUrl" . | quote }}
+              resources: {{ toYaml .Values.authority.resources | nindent 16 }}
+{{- end }}
