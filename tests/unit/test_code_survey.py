@@ -11,7 +11,7 @@ import os
 import pytest
 
 from relore.code import survey
-from relore.code.survey import copies, grep, symbol_body
+from relore.code.survey import copies, grep, qualname_suggestions, symbol_body
 
 CANONICAL = """\
 def compute_default_rope_parameters(config):
@@ -342,3 +342,34 @@ def test_copies_is_filtered_too_since_it_shares_the_walk(tree, monkeypatch) -> N
 
     assert len(result.copies) == 4
     assert len(parsed) == 4
+
+
+def test_an_ambiguous_qualifier_says_how_many_definitions_match_it(tmp_path) -> None:
+    """`Inner.run` with two `Inner` classes: the first by path is served, and `matching`
+    says it was one of two rather than the only one (#59 follow-up)."""
+    (tmp_path / "a.py").write_text(
+        "class A:\n    class Inner:\n        def run(self):\n            return 1\n"
+    )
+    (tmp_path / "b.py").write_text(
+        "class B:\n    class Inner:\n        def run(self):\n            return 2\n"
+    )
+    (tmp_path / "c.py").write_text("def run():\n    return 3\n")
+
+    found = symbol_body(str(tmp_path), "Inner.run")
+    assert found is not None and found.path == "a.py"
+    assert (found.total, found.matching) == (3, 2)
+    exact = symbol_body(str(tmp_path), "B.Inner.run")
+    assert exact is not None and (exact.total, exact.matching) == (3, 1)
+    bare = symbol_body(str(tmp_path), "run")
+    assert bare is not None and bare.matching == bare.total == 3
+
+
+def test_a_miscased_qualifier_gets_a_suggestion_not_a_body(tmp_path) -> None:
+    (tmp_path / "m.py").write_text(
+        "class AXK2Model:\n    def forward(self, x):\n        return x\n"
+    )
+
+    assert symbol_body(str(tmp_path), "Axk2Model.forward") is None
+    assert qualname_suggestions(str(tmp_path), "Axk2Model.forward") == ["AXK2Model.forward"]
+    assert qualname_suggestions(str(tmp_path), "Missing.forward") == []
+    assert qualname_suggestions(str(tmp_path), "forward") == []

@@ -166,6 +166,11 @@ class SymbolBody:
     #: wrong answer a caller cannot see, so the count travels with it and `copies` groups
     #: them.
     total: int
+    #: How many of those answer the qualifier asked for: equal to ``total`` for a bare name.
+    #: More than one means a qualified lookup was ambiguous (``Inner.run`` with an
+    #: ``A.Inner.run`` and a ``B.Inner.run``) and the body is the first by path -- said, not
+    #: hidden.
+    matching: int = 0
 
 
 def symbol_body(root: str, qualname: str) -> SymbolBody | None:
@@ -195,7 +200,33 @@ def symbol_body(root: str, qualname: str) -> SymbolBody | None:
     # frozen dataclass does not implement. That was a 500 on `symbol`, and only for names
     # duplicated *within* a file -- so it passed every test with one definition per path.
     path, definition, body = min(exact or found, key=lambda item: (item[0], item[1].start_line))
-    return SymbolBody(path=path, definition=definition, body=body, total=len(found))
+    return SymbolBody(
+        path=path,
+        definition=definition,
+        body=body,
+        total=len(found),
+        matching=len(exact) if "." in qualname else len(found),
+    )
+
+
+def qualname_suggestions(root: str, qualname: str, limit: int = 3) -> list[str]:
+    """Qualified names that differ from ``qualname`` only in the case of its qualifier.
+
+    For the "not defined" answer: #59 began as ``Axk2Model.forward`` for ``AXK2Model``, a
+    typo the caller could not see. Same leaf only (the leaf is how the tree is searched),
+    and only a boundary-aligned, case-insensitive suffix, so it suggests rather than
+    guesses. Costs one more parse of the files holding the leaf, on the miss path only.
+    """
+    if "." not in qualname:
+        return []
+    pattern = re.compile(r"(?:^|\.|::)" + re.escape(qualname) + r"\Z", re.IGNORECASE)
+    leaf = qualname.rsplit(".", 1)[-1]
+    seen = {
+        definition.qualname
+        for _, definition, _ in _definitions_named(root, leaf)
+        if pattern.search(definition.qualname)
+    }
+    return sorted(seen)[:limit]
 
 
 def _definitions_named(root: str, name: str) -> Iterator[tuple[str, Definition, list[str]]]:

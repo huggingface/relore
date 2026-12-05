@@ -377,3 +377,15 @@ def test_why_returns_the_lines_revisions_not_only_its_last_touch(client, clone_r
     # The squash-merge convention is read here too, so a commit no per-PR pass staged still
     # names its pull request rather than reporting nothing.
     assert payload["history"][0]["number"] == 77
+
+
+def test_a_miscased_qualifier_404_names_the_definition_it_may_mean(client) -> None:
+    tree = client.app.state.deps.clones.path(REPO)
+    (tree / "src" / "axk2.py").write_text(
+        "class AXK2Model:\n    def forward(self, x):\n        return x\n"
+    )
+
+    response = client.get("/api/v1/code/symbol", params={"qualname": "Axk2Model.forward"})
+
+    assert response.status_code == 404
+    assert "did you mean AXK2Model.forward?" in response.json()["detail"]

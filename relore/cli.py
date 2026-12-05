@@ -766,7 +766,13 @@ def _symbol(args: argparse.Namespace) -> int:
 def _symbol_text(payload: dict[str, Any], *, presentation: bool = False) -> str:
     head = f"{payload['path']}:{payload['start_line']}  {payload['kind']}  {payload['qualname']}"
     total = payload.get("definitions_total", 1)
-    if total > 1:
+    matching = payload.get("definitions_matching", total)
+    if matching != total:
+        # A qualified lookup: the qualifier already chose, so the count of every same-named
+        # definition in the tree is not the fact that matters. An ambiguous one is (#59).
+        if matching > 1:
+            head += f"\n({matching} definitions match this qualifier; this is the first by path)"
+    elif total > 1:
         # Serving one of many as *the* body is a wrong answer a caller cannot see. The
         # count is the fact and is printed either way; the verb that groups them is advice.
         head += f"\n({total} definitions of this name" + (
