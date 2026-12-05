@@ -13,6 +13,14 @@ The client and daemon must run the same version.
   the last manual run stop being indexed as `reported`. Only threads whose tier moved are
   re-derived.
 
+### Fixed
+
+- `symbol Class.method` answers "not defined" when no such class defines the method, rather
+  than returning the first same-named method of another class (#59). A qualifier that
+  matches more than one class is reported (`definitions_matching`, "N definitions match
+  this qualifier") rather than served as the only answer, and a miscased qualifier's 404
+  suggests the definition it may mean.
+
 ## [0.3.20] - 2026-11-22
 
 ### Added

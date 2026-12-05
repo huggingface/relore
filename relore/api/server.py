@@ -51,7 +51,7 @@ from relore.code.clone import CloneUnavailable, WorkingClones
 from relore.code.defs import definitions
 from relore.code.refresh import REFRESH_ENV, start_refresh
 from relore.code.refs import references
-from relore.code.survey import copies, grep, symbol_body
+from relore.code.survey import copies, grep, qualname_suggestions, symbol_body
 from relore.code.walk import read
 from relore.duration import parse_interval
 from relore.render import (
@@ -582,7 +582,10 @@ def build_app(
         name, root = _clone_root(token, repo)
         found = symbol_body(root, qualname)
         if found is None:
-            raise HTTPException(status_code=404, detail=f"{qualname} is not defined in {name}")
+            detail = f"{qualname} is not defined in {name}"
+            if hint := qualname_suggestions(root, qualname):
+                detail += f"; did you mean {', '.join(hint)}?"
+            raise HTTPException(status_code=404, detail=detail)
         return _json(
             {
                 "repo": name,
@@ -594,6 +597,7 @@ def build_app(
                 "end_line": found.definition.end_line,
                 "body": found.body,
                 "definitions_total": found.total,
+                "definitions_matching": found.matching,
             }
         )
 

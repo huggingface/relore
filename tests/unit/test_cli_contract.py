@@ -364,6 +364,24 @@ def test_symbol_names_the_count_in_both_forms_and_the_remedy_in_one() -> None:
     assert "`relore copies` groups them" in cli._symbol_text(payload, presentation=True)
 
 
+def test_symbol_reports_an_ambiguous_qualifier_not_the_tree_wide_count() -> None:
+    payload = {
+        "path": "a.py",
+        "start_line": 1,
+        "kind": "method",
+        "qualname": "A.Inner.run",
+        "body": "...",
+        "definitions_total": 3,
+        "definitions_matching": 2,
+    }
+
+    text = cli._symbol_text(payload)
+    assert "2 definitions match this qualifier" in text
+    assert "3 definitions of this name" not in text
+    unique = dict(payload, definitions_matching=1)
+    assert "definitions" not in cli._symbol_text(unique)
+
+
 def test_copies_calls_out_the_shape_of_one() -> None:
     """On a symbol with 186 definitions the singleton is the row the question was about,
     and it sorts last, under everything else (issue #35)."""
