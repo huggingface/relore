@@ -144,6 +144,48 @@ def test_a_local_address_that_does_not_answer_is_a_different_problem(
     assert "VPN" not in message, "which is a different diagnosis"
 
 
+@pytest.mark.parametrize("base", ["http://127.0.0.1:8899", "https://relore.example"])
+def test_a_slow_response_is_not_reported_as_an_unreachable_daemon(
+    monkeypatch: pytest.MonkeyPatch, base: str
+) -> None:
+    def stall(*_a, **_k):
+        raise httpx.ReadTimeout("read timed out")
+
+    monkeypatch.setattr(httpx, "request", stall)
+    monkeypatch.setenv("RELORE_API", base)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["search", "anything"])
+
+    message = str(exc.value)
+    assert base in message
+    assert "ReadTimeout" in message
+    assert "waiting for response data" in message
+    assert "Retry or narrow the query" in message
+    assert "cannot reach" not in message
+    assert "VPN" not in message
+    assert "nothing is listening" not in message
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectTimeout, httpx.ConnectError])
+def test_a_remote_connection_failure_still_points_to_the_vpn(
+    monkeypatch: pytest.MonkeyPatch, error: type[httpx.HTTPError]
+) -> None:
+    def refuse(*_a, **_k):
+        raise error("connection failed")
+
+    monkeypatch.setattr(httpx, "request", refuse)
+    monkeypatch.setenv("RELORE_API", "https://relore.example")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["search", "anything"])
+
+    message = str(exc.value)
+    assert "cannot reach https://relore.example" in message
+    assert error.__name__ in message
+    assert "check the VPN first" in message
+
+
 def test_a_daemon_that_wants_a_token_says_so(engine, monkeypatch: pytest.MonkeyPatch) -> None:
     auth = Authenticator(tokens=(Token("t", "secret", repos=None),))
     server = TestClient(build_app(engine, auth=auth))

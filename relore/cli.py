@@ -980,7 +980,7 @@ def _call(
 
 
 def _unreachable(base: str, exc: Exception) -> str:
-    """Why nothing answered, told apart by *which* address did not answer.
+    """Tell a slow response apart from a connection failure, then name the remedy.
 
     Two situations wear the same symptom and take opposite next actions. The deployment
     sits behind an **internal** load balancer, so from outside the VPN it is a timeout
@@ -991,6 +991,15 @@ def _unreachable(base: str, exc: Exception) -> str:
     (huggingface/relore#19). So the remedy offered names the extra, and names the way out
     that needs no daemon at all.
     """
+    import httpx
+
+    if isinstance(exc, httpx.ReadTimeout):
+        return (
+            f"timed out waiting for response data from {base} (ReadTimeout). "
+            "The connection was established; the server or a proxy may be slow. "
+            "Retry or narrow the query."
+        )
+
     why = f"cannot reach {base} ({exc.__class__.__name__})"
     if _is_loopback(base):
         return (
