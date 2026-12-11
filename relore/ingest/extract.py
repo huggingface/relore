@@ -527,6 +527,10 @@ def _commits(detail: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     nodes = ((detail or {}).get("commits") or {}).get("nodes") or []
     out: dict[str, str | None] = {}
     for node in nodes:
+        # A stored PR's commit list can hold a null entry; skip it so one such entry does not
+        # abort the whole files pass (#120).
+        if not node:
+            continue
         commit = node.get("commit") or {}
         sha = str(commit.get("oid") or "")
         if sha:
