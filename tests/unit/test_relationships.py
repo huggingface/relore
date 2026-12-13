@@ -80,6 +80,24 @@ def test_a_thread_cannot_close_itself() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("This PR fixes issue: https://github.com/owner/name/issues/12", [12]),
+        ("Closes https://github.com/OWNER/NAME/issues/13", [13]),
+        ("Fixes https://github.com/owner/name/issues/14/", [14]),
+        ("fixes issue: https://github.com/other/name/issues/12", []),
+        ("See https://github.com/owner/name/issues/12 for context", []),
+        ("Fixes https://github.com/owner/name/issues/100", []),
+        ("Fixes https://github.com.evil/owner/name/issues/12", []),
+        ("Fixes https://github.com/owner/name/pull/12", []),
+        ("Fixes https://github.com/owner/name/issues/12/extra", []),
+    ],
+)
+def test_issue_url_claims_require_a_same_repo_issue(text: str, targets: list[int]) -> None:
+    assert [link["target_number"] for link in _links(_body(text))] == targets
+
+
 def test_githubs_resolved_references_are_read_too() -> None:
     """The definitive source, and it arrives only with the per-PR pass over *merged* pull
     requests -- which is why the body is read as well: an in-flight pull request has no

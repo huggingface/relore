@@ -40,6 +40,15 @@ _CLOSES = re.compile(
     re.IGNORECASE,
 )
 
+# Full URLs are prose claims too, but only same-repository issue numbers can be
+# represented by the local target_number. Never turn a foreign URL into a local edge.
+_CLOSES_URL = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*"
+    r"(?:issue\s*:?\s*)?https://github\.com/([^/\s]+)/([^/\s]+)/issues/(\d+)"
+    r"/?(?![\w/-])",
+    re.IGNORECASE,
+)
+
 #: The one relationship this pass writes. The vocabulary is open -- `duplicates`,
 #: `reverts`, `mentions` -- but a relationship nothing queries is a row nothing reads.
 CLOSES = "closes"
@@ -73,8 +82,12 @@ def extract_links(
     for document in documents:
         if document.get("source_type") != "body":
             continue
-        for match in _CLOSES.finditer(str(document.get("body_markdown") or "")):
+        body = str(document.get("body_markdown") or "")
+        for match in _CLOSES.finditer(body):
             targets.setdefault(int(match.group(1)), None)
+        for match in _CLOSES_URL.finditer(body):
+            if repo and f"{match.group(1)}/{match.group(2)}".lower() == repo.lower():
+                targets.setdefault(int(match.group(3)), None)
 
     for node in ((detail or {}).get("closingIssuesReferences") or {}).get("nodes") or []:
         owner = str(((node or {}).get("repository") or {}).get("nameWithOwner") or "")
