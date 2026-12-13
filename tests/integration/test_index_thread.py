@@ -655,3 +655,100 @@ def test_a_number_with_comments_but_no_thread_does_not_stop_a_full_rederive(
     assert "re-derived 1 threads" in out
     # Reported, not silently dropped (build plan section 13.3 #10).
     assert "skipped 1 numbers" in out and "relored sweep" in out
+
+
+@pytest.mark.parametrize("targeted", [False, True])
+def test_derive_only_marks_full_repository_passes_fresh(
+    engine: Engine, fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch, targeted: bool
+) -> None:
+    from datetime import datetime, timezone
+
+    from relore import daemon
+    from relore.store import repository as repo_layer
+
+    fake.add_issue(1, body="a real thread")
+    _index(engine, fake, 1)
+    old = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    with engine.begin() as conn:
+        repo_layer.touch_pass(conn, REPO, "derive", ok=True)
+        repo_layer.set_cursor(conn, REPO, "derive", "1")
+        conn.execute(
+            s.sync_state.update().where(s.sync_state.c.repo == REPO).values(last_ok_at=old)
+        )
+    monkeypatch.setattr(daemon, "_engine", lambda: engine)
+    args = ["derive", "--repo", REPO] + (["--number", "1"] if targeted else [])
+    assert daemon.main(args) == 0
+    with engine.connect() as conn:
+        last_ok = conn.execute(
+            select(s.sync_state.c.last_ok_at).where(
+                s.sync_state.c.repo == REPO, s.sync_state.c["pass"] == "derive"
+            )
+        ).scalar_one()
+        cursor = repo_layer.get_cursor(conn, REPO, "derive")
+    assert (last_ok.year == 2000) is targeted
+    assert cursor == ("1" if targeted else None)
+
+
+@pytest.mark.parametrize("orphan", [False, True])
+def test_empty_derive_marks_the_pass_fresh(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, orphan: bool
+) -> None:
+    from relore import daemon
+    from relore.store import repository as repo_layer
+    from relore.store.dialect import utcnow
+
+    if orphan:
+        with engine.begin() as conn:
+            repo_layer.stage_raw(
+                conn,
+                REPO,
+                [
+                    {
+                        "repo": REPO,
+                        "object_type": "issue_comment",
+                        "object_id": "9001",
+                        "thread_number": 1998,
+                        "payload": {"id": 9001},
+                        "fetched_at": utcnow(),
+                        "github_updated_at": utcnow(),
+                    }
+                ],
+            )
+    monkeypatch.setattr(daemon, "_engine", lambda: engine)
+    assert daemon.main(["derive", "--repo", REPO]) == 0
+    if orphan:
+        assert "skipped 1 numbers" in capsys.readouterr().out
+    with engine.connect() as conn:
+        last_ok = conn.execute(
+            select(s.sync_state.c.last_ok_at).where(
+                s.sync_state.c.repo == REPO, s.sync_state.c["pass"] == "derive"
+            )
+        ).scalar_one()
+    assert last_ok is not None
+
+
+def test_failed_derive_does_not_mark_the_pass_fresh(
+    engine: Engine, fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from relore import daemon
+    from relore.ingest import index_thread as index_module
+
+    fake.add_issue(1, body="a real thread")
+    _index(engine, fake, 1)
+    monkeypatch.setattr(daemon, "_engine", lambda: engine)
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("derive failed")
+
+    monkeypatch.setattr(index_module, "derive_thread", fail)
+    with pytest.raises(RuntimeError, match="derive failed"):
+        daemon.main(["derive", "--repo", REPO])
+    with engine.connect() as conn:
+        assert (
+            conn.execute(
+                select(s.sync_state.c.last_ok_at).where(
+                    s.sync_state.c.repo == REPO, s.sync_state.c["pass"] == "derive"
+                )
+            ).scalar_one_or_none()
+            is None
+        )
