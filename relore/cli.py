@@ -932,6 +932,12 @@ def _call(
             headers=headers,
             timeout=30.0,
         )
+    except httpx.ReadTimeout as exc:
+        raise SystemExit(
+            f"relore: connected to {base} but timed out waiting for a response "
+            f"({exc.__class__.__name__}). The server may be busy or the query slow; "
+            "retry or narrow the query."
+        ) from None
     except httpx.HTTPError as exc:
         raise SystemExit(f"relore: {_unreachable(base, exc)}") from None
 
