@@ -64,7 +64,8 @@ class Copy:
     qualname: str
     start_line: int
     end_line: int | None
-    #: The exact text, indentation stripped. Reported, never grouped on unless asked:
+    #: The exact text, the definition's own indentation stripped. Reported, never grouped
+    #: on unless asked:
     #: it is what tells a reader that two members of one shape are not byte-identical.
     body_hash: str
     #: What this copy *does*, and the key :attr:`CopiesResult.groups` uses. Equal to
@@ -127,8 +128,9 @@ def grep(root: str, pattern: str, *, path_glob: str | None = None) -> GrepResult
 def copies(root: str, symbol: str, *, exact: bool = False) -> CopiesResult:
     """Every definition of ``symbol``, grouped by whether the bodies agree.
 
-    Indentation is stripped either way, so a function lifted into a class groups with its
-    original rather than reading as a divergence. Beyond that, ``exact=False`` -- the
+    The definition's own indentation is stripped either way, so a function lifted into a
+    class groups with its original rather than reading as a divergence; indentation inside
+    the body is kept, since in Python it is control flow. Beyond that, ``exact=False`` -- the
     default -- groups on what the body computes: see :func:`_shape` for what is normalized
     away and why the alternative did not work on generated code.
     """
@@ -332,8 +334,20 @@ class _Shape(ast.NodeTransformer):
 
 
 def _hash(body: list[str]) -> str:
-    stripped = "\n".join(line.strip() for line in body if line.strip())
-    return hashlib.sha256(stripped.encode()).hexdigest()[:12]
+    """The body's text with blank lines, trailing whitespace and the definition's own
+    indentation removed.
+
+    Only the indentation the definition sits at -- its first line's -- is taken off, so a
+    function lifted into a class still hashes like its original. Indentation *inside* the
+    body is kept: in Python it is control flow, and stripping it made a ``return`` inside
+    an ``if`` hash like one after it (#106). A line indented less than the first one (a
+    multi-line string's content, say) is kept as it is.
+    """
+    lines = [line.rstrip() for line in body if line.strip()]
+    if lines:
+        prefix = lines[0][: len(lines[0]) - len(lines[0].lstrip())]
+        lines = [line[len(prefix) :] if line.startswith(prefix) else line for line in lines]
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
 
 
 def _relative(root: str, path: str) -> str:

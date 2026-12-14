@@ -60,6 +60,29 @@ def test_copies_ignores_indentation_so_a_lifted_function_is_not_a_divergence(tmp
 
     assert len(result.copies) == 2
     assert len(result.groups) == 1
+    assert len(copies(str(tmp_path), "compute_default_rope_parameters", exact=True).groups) == 1
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_indentation_inside_the_body_is_control_flow_not_formatting(tmp_path, exact) -> None:
+    """`return 2` after the `if` and `return 2` inside it are different functions: called
+    with a false flag, one returns 2 and the other None (#106)."""
+    (tmp_path / "a.py").write_text("def f(flag):\n    if flag:\n        return 1\n    return 2\n")
+    (tmp_path / "b.py").write_text(
+        "def f(flag):\n    if flag:\n        return 1\n        return 2\n"
+    )
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 2
+
+
+def test_a_lifted_function_with_a_multiline_string_still_has_the_same_text(tmp_path) -> None:
+    """A string's continuation lines are not indented with the definition, so they are
+    left as they are rather than letting them cancel the lift."""
+    source = 'def f():\n    return """a\nb"""\n'
+    (tmp_path / "a.py").write_text(source)
+    (tmp_path / "b.py").write_text('class M:\n    def f():\n        return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=True).groups) == 1
 
 
 # The shape of the corpus this verb is pointed at: `transformers` generates every
