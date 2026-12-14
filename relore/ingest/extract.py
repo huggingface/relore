@@ -514,6 +514,10 @@ def _changed_files(detail: Mapping[str, Any] | None) -> list[tuple[str, str | No
     nodes = ((detail or {}).get("files") or {}).get("nodes") or []
     out = []
     for node in nodes:
+        # A null entry, like one in the commit list below, is skipped rather than allowed
+        # to abort the files pass (#120).
+        if not node:
+            continue
         path = _definitive_path(str(node.get("path") or ""))
         if path:
             out.append((path, node.get("changeType")))

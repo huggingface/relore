@@ -315,6 +315,66 @@ def test_the_per_pr_pass_supplies_the_changed_files_and_the_commits(
     assert _signal_rows(engine, s.thread_commits) == [("abc1234", "fix the mask")]
 
 
+def _derive_with_pr_details(engine: Engine, payload: dict) -> None:
+    from relore.store import repository as repo_layer
+    from relore.store.dialect import utcnow
+
+    with engine.begin() as conn:
+        repo_layer.stage_raw(
+            conn,
+            REPO,
+            [
+                {
+                    "repo": REPO,
+                    "object_type": "pr_details",
+                    "object_id": "1",
+                    "thread_number": 1,
+                    "payload": payload,
+                    "fetched_at": utcnow(),
+                    "github_updated_at": None,
+                }
+            ],
+        )
+        derive_thread(conn, REPO, 1)
+
+
+_GRAPHQL_REVIEW = {
+    "databaseId": 300,
+    "body": "looks right to me",
+    "state": "APPROVED",
+    "author": {"login": "ydshieh", "__typename": "User"},
+    "authorAssociation": "MEMBER",
+    "submittedAt": "2026-01-02T00:00:00Z",
+    "url": "https://github.com/owner/name/pull/1#pullrequestreview-300",
+    "commit": {"oid": "abc1234"},
+}
+
+
+def test_a_null_review_in_the_per_pr_pass_does_not_stop_the_review_decision(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    """GitHub's API can return a null entry in a connection's node list (#120)."""
+    fake.add_pr(1)
+    _index(engine, fake, 1)
+
+    _derive_with_pr_details(engine, {"reviews": {"nodes": [None, _GRAPHQL_REVIEW]}})
+
+    meta = _thread_metadata(engine)
+    assert meta["review_decision"] == "approved"
+    assert meta["review_decision_by"] == ["ydshieh"]
+
+
+def test_a_null_review_in_the_per_pr_pass_does_not_stop_its_review_documents(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    fake.add_pr(1)
+    _index(engine, fake, 1)
+
+    _derive_with_pr_details(engine, {"reviews": {"nodes": [None, _GRAPHQL_REVIEW, None]}})
+
+    assert _documents(engine)[("review", "300")] == "looks right to me"
+
+
 def test_a_label_change_touches_no_document(engine: Engine, fake: FakeGitHub) -> None:
     """Idempotent by construction: one ``threads`` row rewritten, zero documents."""
     issue = fake.add_issue(1, labels=("bug",))

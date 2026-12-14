@@ -305,6 +305,14 @@ def test_commits_come_from_the_pr_pass_and_never_from_prose() -> None:
     assert _signals("reverted in deadbeef").commits == []
 
 
+def test_changed_files_skip_a_null_entry_in_the_file_list() -> None:
+    detail = {"files": {"nodes": [None, {"path": "src/mod.py", "changeType": "ADDED"}]}}
+
+    assert _signals("nothing here", detail=detail).files == [
+        {"path": "src/mod.py", "change_type": "ADDED", "source": "changed"}
+    ]
+
+
 def test_commits_skip_a_null_entry_in_the_commit_list() -> None:
     detail = {
         "commits": {

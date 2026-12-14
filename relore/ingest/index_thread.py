@@ -326,7 +326,12 @@ def _graphql_reviews(detail: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The per-PR pass's reviews, in the REST shape the rule above reads."""
     if not detail:
         return []
-    return [_review_from_graphql(node) for node in (detail.get("reviews") or {}).get("nodes") or []]
+    # A null review entry is skipped, as in the files pass (#120).
+    return [
+        _review_from_graphql(node)
+        for node in (detail.get("reviews") or {}).get("nodes") or []
+        if node
+    ]
 
 
 def build_documents(
@@ -436,6 +441,9 @@ def build_documents(
     rest_reviews = {str(review["_object_id"]) for review in raw.get("review", [])}
     for detail in raw.get("pr_details", []):
         for node in (detail.get("reviews") or {}).get("nodes") or []:
+            # A null review entry is skipped, as in the files pass (#120).
+            if not node:
+                continue
             source_id = str(node.get("databaseId") or "")
             if not source_id or source_id in rest_reviews:
                 continue
