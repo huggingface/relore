@@ -453,7 +453,9 @@ def _derive(args: argparse.Namespace) -> int:
     decision, plus the count, because a silent skip is the pattern section 13.3 #10 exists
     to stop.
     """
+    from relore.ingest.backfill import DERIVE_PASS
     from relore.ingest.index_thread import THREAD_HEAD_TYPES, derive_thread
+    from relore.store import repository as repo_layer
     from relore.store.schema import raw_objects
 
     engine = _engine()
@@ -462,11 +464,11 @@ def _derive(args: argparse.Namespace) -> int:
         with engine.connect() as conn:
             staged = _staged_numbers(conn, args.repo, raw_objects)
             heads = _staged_numbers(conn, args.repo, raw_objects, types=THREAD_HEAD_TYPES)
+        if not staged:
+            print(f"nothing staged for {args.repo}")
+            return 0
         numbers = sorted(heads)
         orphans = len(staged - heads)
-    if not numbers:
-        print(f"nothing staged for {args.repo}")
-        return 0
     wrote = signals = skipped = 0
     for number in numbers:
         with engine.begin() as conn:
@@ -481,16 +483,21 @@ def _derive(args: argparse.Namespace) -> int:
         signals += result.signals.wrote
     # Two counters, because they answer different questions: a re-derive of unchanged
     # threads must write neither, and an extractor that improved writes only the second.
-    print(
-        f"re-derived {len(numbers) - skipped} threads, {wrote} document writes, "
-        f"{signals} signal writes"
-    )
+    if numbers:
+        print(
+            f"re-derived {len(numbers) - skipped} threads, {wrote} document writes, "
+            f"{signals} signal writes"
+        )
     if orphans or skipped:
         print(
             f"skipped {orphans + skipped} numbers with staged comments but no staged "
             "issue or pull request (deleted or transferred upstream after the comment "
             "walk saw them; `relored sweep` prunes them)"
         )
+    if not args.number:
+        with engine.begin() as conn:
+            repo_layer.set_cursor(conn, args.repo, DERIVE_PASS, None)
+            repo_layer.touch_pass(conn, args.repo, DERIVE_PASS, ok=True)
     return 0
 
 
