@@ -80,6 +80,46 @@ def test_a_thread_cannot_close_itself() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("This PR fixes issue: https://github.com/owner/name/issues/12", [12]),
+        ("Closes https://github.com/OWNER/NAME/issues/13", [13]),
+        ("Fixes https://github.com/owner/name/issues/14/", [14]),
+        ("fixes issue: https://github.com/other/name/issues/12", []),
+        ("See https://github.com/owner/name/issues/12 for context", []),
+        ("Fixes https://github.com/owner/name/issues/100", []),
+        ("Fixes https://github.com.evil/owner/name/issues/12", []),
+        ("Fixes https://github.com/owner/name/pull/12", []),
+        ("Fixes https://github.com/owner/name/issues/12/extra", []),
+    ],
+)
+def test_issue_url_claims_require_a_same_repo_issue(text: str, targets: list[int]) -> None:
+    assert [link["target_number"] for link in _links(_body(text))] == targets
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("Fixes [#12](https://github.com/owner/name/issues/12)", [12]),
+        ("fixes issue: [the bug](https://github.com/OWNER/NAME/issues/13/)", [13]),
+        ("Fixes [#12](https://github.com/other/name/issues/12)", []),
+        ("Fixes [#12](https://github.com/owner/name/pull/12)", []),
+        ("Fixes [#12](https://github.com/owner/name/issues/12/extra)", []),
+        ("Fixes owner/name#12", [12]),
+        ("Closes OWNER/NAME#13", [13]),
+        ("Fixes other/name#12", []),
+        ("Fixes owner/name#100", []),
+        ("Fixes owner/name#12more", []),
+        ("fixes issue: #12", [12]),
+        ("Fixes issue #12", [12]),
+        ("See owner/name#12 for context", []),
+    ],
+)
+def test_extended_prose_claims_stay_local(text: str, targets: list[int]) -> None:
+    assert [link["target_number"] for link in _links(_body(text))] == targets
+
+
 def test_githubs_resolved_references_are_read_too() -> None:
     """The definitive source, and it arrives only with the per-PR pass over *merged* pull
     requests -- which is why the body is read as well: an in-flight pull request has no
