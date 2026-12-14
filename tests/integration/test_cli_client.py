@@ -145,11 +145,19 @@ def test_a_local_address_that_does_not_answer_is_a_different_problem(
 
 
 @pytest.mark.parametrize("base", ["http://127.0.0.1:8899", "https://relore.example"])
-def test_a_read_timeout_is_not_reported_as_an_unreachable_daemon(
-    monkeypatch: pytest.MonkeyPatch, base: str
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (httpx.ReadTimeout, "no response data within 30s"),
+        (httpx.WriteTimeout, "sending the request timed out after 30s"),
+        (httpx.PoolTimeout, "waiting for a connection from the pool timed out after 30s"),
+    ],
+)
+def test_request_timeouts_are_not_reported_as_an_unreachable_daemon(
+    monkeypatch: pytest.MonkeyPatch, base: str, error: type[httpx.TimeoutException], expected: str
 ) -> None:
     def timeout(*_a, **_k):
-        raise httpx.ReadTimeout("response timed out")
+        raise error("timed out")
 
     monkeypatch.setattr(httpx, "request", timeout)
     monkeypatch.setenv("RELORE_API", base)
@@ -157,11 +165,23 @@ def test_a_read_timeout_is_not_reported_as_an_unreachable_daemon(
         cli.main(["search", "anything"])
 
     message = str(exc.value)
-    assert "ReadTimeout" in message
-    assert "timed out waiting for a response" in message
+    assert expected in message
     assert "cannot reach" not in message
     assert "VPN" not in message
     assert "nothing is listening" not in message
+    if error is httpx.PoolTimeout:
+        assert "connected" not in message
+
+
+def test_connect_timeout_keeps_unreachable_diagnosis(monkeypatch: pytest.MonkeyPatch) -> None:
+    def timeout(*_a, **_k):
+        raise httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(httpx, "request", timeout)
+    monkeypatch.setenv("RELORE_API", "https://relore.example")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["search", "anything"])
+    assert "cannot reach" in str(exc.value)
 
 
 def test_a_daemon_that_wants_a_token_says_so(engine, monkeypatch: pytest.MonkeyPatch) -> None:

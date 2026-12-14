@@ -923,6 +923,7 @@ def _call(
     if sent_from:
         headers["authorization"] = f"Bearer {os.environ[sent_from]}"
 
+    timeout = 30
     try:
         response = httpx.request(
             method,
@@ -930,13 +931,22 @@ def _call(
             json=body,
             params=params,
             headers=headers,
-            timeout=30.0,
+            timeout=float(timeout),
         )
-    except httpx.ReadTimeout as exc:
+    except httpx.ReadTimeout:
         raise SystemExit(
-            f"relore: connected to {base} but timed out waiting for a response "
-            f"({exc.__class__.__name__}). The server may be busy or the query slow; "
-            "retry or narrow the query."
+            f"relore: no response data within {timeout}s from {base} (ReadTimeout). "
+            "The server may be busy or the query slow; retry or narrow the query."
+        ) from None
+    except httpx.WriteTimeout:
+        raise SystemExit(
+            f"relore: sending the request timed out after {timeout}s to {base} "
+            "(WriteTimeout). Retry the request."
+        ) from None
+    except httpx.PoolTimeout:
+        raise SystemExit(
+            f"relore: waiting for a connection from the pool timed out after {timeout}s "
+            f"for {base} (PoolTimeout). Retry the request."
         ) from None
     except httpx.HTTPError as exc:
         raise SystemExit(f"relore: {_unreachable(base, exc)}") from None
