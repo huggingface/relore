@@ -453,6 +453,7 @@ def _derive(args: argparse.Namespace) -> int:
     decision, plus the count, because a silent skip is the pattern section 13.3 #10 exists
     to stop.
     """
+    from relore.ingest.backfill import DERIVE_PASS
     from relore.ingest.index_thread import THREAD_HEAD_TYPES, derive_thread
     from relore.store import repository as repo_layer
     from relore.store.schema import raw_objects
@@ -463,10 +464,11 @@ def _derive(args: argparse.Namespace) -> int:
         with engine.connect() as conn:
             staged = _staged_numbers(conn, args.repo, raw_objects)
             heads = _staged_numbers(conn, args.repo, raw_objects, types=THREAD_HEAD_TYPES)
+        if not staged:
+            print(f"nothing staged for {args.repo}")
+            return 0
         numbers = sorted(heads)
         orphans = len(staged - heads)
-    if not numbers:
-        print(f"nothing staged for {args.repo}")
     wrote = signals = skipped = 0
     for number in numbers:
         with engine.begin() as conn:
@@ -494,8 +496,8 @@ def _derive(args: argparse.Namespace) -> int:
         )
     if not args.number:
         with engine.begin() as conn:
-            repo_layer.set_cursor(conn, args.repo, "derive", None)
-            repo_layer.touch_pass(conn, args.repo, "derive", ok=True)
+            repo_layer.set_cursor(conn, args.repo, DERIVE_PASS, None)
+            repo_layer.touch_pass(conn, args.repo, DERIVE_PASS, ok=True)
     return 0
 
 

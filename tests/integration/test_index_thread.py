@@ -690,7 +690,7 @@ def test_derive_only_marks_full_repository_passes_fresh(
 
 
 @pytest.mark.parametrize("orphan", [False, True])
-def test_empty_derive_marks_the_pass_fresh(
+def test_derive_with_no_threads_distinguishes_empty_and_orphan_only_repos(
     engine: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, orphan: bool
 ) -> None:
     from relore import daemon
@@ -716,15 +716,19 @@ def test_empty_derive_marks_the_pass_fresh(
             )
     monkeypatch.setattr(daemon, "_engine", lambda: engine)
     assert daemon.main(["derive", "--repo", REPO]) == 0
+    out = capsys.readouterr().out
     if orphan:
-        assert "skipped 1 numbers" in capsys.readouterr().out
+        assert "skipped 1 numbers" in out
+        assert "nothing staged" not in out
+    else:
+        assert f"nothing staged for {REPO}" in out
     with engine.connect() as conn:
         last_ok = conn.execute(
             select(s.sync_state.c.last_ok_at).where(
                 s.sync_state.c.repo == REPO, s.sync_state.c["pass"] == "derive"
             )
-        ).scalar_one()
-    assert last_ok is not None
+        ).scalar_one_or_none()
+    assert (last_ok is not None) is orphan
 
 
 def test_failed_derive_does_not_mark_the_pass_fresh(
