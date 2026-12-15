@@ -665,11 +665,16 @@ def _file_lines(
             f"changed files: {collected} of {total} collected. TRUNCATED: a path that is "
             "absent here may still have been touched"
         )
-        lines.append(
-            f"  the collected page is the first {collected} in path order, cut after "
-            f"{max(changed)} — a path sorting after that one is absent whether or not the "
-            "thread touched it"
-        )
+        # A null entry in the page is a gap *inside* it (huggingface/relore#120): with
+        # `[a.py, null, c.py]` the missing path may be `b.py`, so naming `c.py` as the cut
+        # would let a reader rule out the very path that is missing. The count and the
+        # surviving paths stand; the prefix claim does not.
+        if not thread.get("files_page_gap"):
+            lines.append(
+                f"  the collected page is the first {collected} in path order, cut after "
+                f"{max(changed)} — a path sorting after that one is absent whether or not "
+                "the thread touched it"
+            )
         if files:
             lines += _path_block(changed, compact=compact, presentation=presentation)
         else:

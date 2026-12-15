@@ -375,6 +375,54 @@ def test_a_null_review_in_the_per_pr_pass_does_not_stop_its_review_documents(
     assert _documents(engine)[("review", "300")] == "looks right to me"
 
 
+def test_a_null_file_entry_keeps_the_count_and_drops_the_path_order_cut(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    """`[a.py, null, c.py]` of 3: the null is a gap before `c.py`, so the page is not the
+    first two paths in path order and must not say so -- `b.py` may be the missing one
+    (huggingface/relore#120)."""
+    from relore.api.schemas import thread_json
+    from relore.render import render_thread
+    from relore.search import open_backend
+
+    fake.add_pr(1)
+    _index(engine, fake, 1)
+
+    _derive_with_pr_details(
+        engine,
+        {"changedFiles": 3, "files": {"nodes": [{"path": "a.py"}, None, {"path": "c.py"}]}},
+    )
+
+    view = open_backend(engine).thread(REPO, 1)
+    assert view is not None
+    out = render_thread({"thread": thread_json(view)}, files=True)
+    assert "changed files: 2 of 3 collected" in out
+    assert "a.py, c.py" in out
+    assert "cut after" not in out
+
+
+def test_an_ordinary_page_limit_cut_still_names_the_path_it_was_cut_after(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    """The contrast: a page with no null entry *is* a prefix in path order."""
+    from relore.api.schemas import thread_json
+    from relore.render import render_thread
+    from relore.search import open_backend
+
+    fake.add_pr(1)
+    _index(engine, fake, 1)
+
+    _derive_with_pr_details(
+        engine, {"changedFiles": 3, "files": {"nodes": [{"path": "a.py"}, {"path": "b.py"}]}}
+    )
+
+    view = open_backend(engine).thread(REPO, 1)
+    assert view is not None
+    out = render_thread({"thread": thread_json(view)}, files=True)
+    assert "changed files: 2 of 3 collected" in out
+    assert "the collected page is the first 2 in path order, cut after b.py" in out
+
+
 def test_a_label_change_touches_no_document(engine: Engine, fake: FakeGitHub) -> None:
     """Idempotent by construction: one ``threads`` row rewritten, zero documents."""
     issue = fake.add_issue(1, labels=("bug",))

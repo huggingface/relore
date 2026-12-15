@@ -143,6 +143,22 @@ def test_a_truncated_file_list_names_the_path_it_was_cut_after() -> None:
         assert "absent whether or not the thread touched it" in out
 
 
+def test_a_file_page_with_a_null_entry_names_no_path_order_cut() -> None:
+    """A null entry in the diff's page is a hole *inside* the collected range, not past
+    it: with `[a.py, null, c.py]` of 3, the missing path may be `b.py`, so "cut after
+    c.py" would let a reader rule out the very path that is missing. The count and the
+    surviving paths stay; the prefix claim goes (huggingface/relore#120)."""
+    payload = _thread(
+        files_changed=["a.py", "c.py"], files_total=3, files_collected=2, files_page_gap=True
+    )
+
+    for out in (render_thread(payload, files=True), render_thread(payload, compact=True)):
+        assert "2 of 3 collected" in out and "TRUNCATED" in out
+        assert "cut after" not in out
+        assert "path order" not in out
+    assert "a.py, c.py" in render_thread(payload, files=True)
+
+
 def test_compact_serves_a_truncated_file_list_as_its_shape() -> None:
     """Half of a compact `thread 39847` was 100 paths the line above them says prove
     nothing by their absence -- a budget flag spending its budget on the one list nothing

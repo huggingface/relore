@@ -247,6 +247,13 @@ def _thread_row(
             row["metadata"]["merged_by"] = merged_by
         if detail.get("truncated_files") or detail.get("truncated_commits"):
             row["metadata"]["graphql_truncated"] = True
+        # A null entry in the diff's page is skipped by the files pass (#120), which
+        # leaves a hole *inside* the collected range: with `[a.py, null, c.py]` the
+        # missing path may sort before `c.py`. The renderer's "first N in path order,
+        # cut after X" would then rule out a path that may be the missing one, so the
+        # page says it has a gap and the cut is not named.
+        if any(not node for node in ((detail.get("files") or {}).get("nodes") or [])):
+            row["metadata"]["files_page_gap"] = True
     row["metadata"].update(_events(raw, detail, reviews))
     return row, labels
 

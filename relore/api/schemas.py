@@ -335,6 +335,9 @@ def thread_json(view: ThreadView, *, compact: bool = False) -> dict[str, Any]:
         # touched.
         "files_total": view.files_total,
         "files_collected": view.files_collected,
+        # The collected page had a null entry: a gap inside it, so it is not "the first N
+        # in path order" and the cut point is not a boundary (huggingface/relore#120).
+        "files_page_gap": view.files_page_gap,
         "links": [dict(link) for link in view.links],
         # Named so the cap is visible in the response rather than inferred from a short
         # list: a caller that cannot tell truncation from a quiet thread will read ten

@@ -856,6 +856,7 @@ class SearchBackend(ABC):
             files_mentioned=paths[MENTIONED],
             files_total=int(changed) if changed is not None else None,
             files_collected=collected,
+            files_page_gap=bool(meta.get("files_page_gap")),
             links=links,
             state_reason=meta.get("state_reason"),
             closed_by=meta.get("closed_by"),

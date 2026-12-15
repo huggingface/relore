@@ -371,6 +371,9 @@ class ThreadView:
     #: being diagnosed.
     files_total: int | None = None
     files_collected: int = 0
+    #: The collected page held a null entry, so it is not a prefix in path order and no
+    #: cut point can be named (huggingface/relore#120).
+    files_page_gap: bool = False
     links: tuple[dict[str, Any], ...] = ()
     #: Events, not prose (issue #22): ``state: closed`` cannot separate *withdrawn by its
     #: author* from *closed as a duplicate*, and ``focus`` never finds a closure because

@@ -22,6 +22,10 @@ The client and daemon must run the same version.
   suggests the definition it may mean.
 - `thread N --comment ID` honours the cutoff: under `before` (or a pinned daemon) a comment
   written at or after it answers `absent`, as the page does, instead of being served whole.
+- A null entry in a pull request's commit, file or review list from GitHub no longer aborts
+  deriving that thread; the entry is skipped (#120). When the changed-file page held one,
+  `thread` keeps the count and the surviving paths but no longer names a path-order cut
+  point, since the missing path may sort before it (`files_page_gap` in `--json`).
 - `why` reads review comments and review bodies of its own repository only. A PR number
   matched across repositories, so `trl#N`'s blame could quote `transformers#N`'s review.
 
