@@ -415,6 +415,25 @@ def test_the_post_filter_reports_what_it_dropped(engine: Engine, fake: FakeGitHu
 # -- the diff, which no document carries -----------------------------------
 
 
+def test_untested_file_lists_are_counted_as_of_the_cutoff(engine: Engine, fake: FakeGitHub) -> None:
+    # All three PRs mentioned the path before the cutoff. Only the first diff was final then.
+    for number, merged_at in [(1, BEFORE), (2, CUTOFF.isoformat()), (3, None)]:
+        pr = fake.add_pr(number, body="consider src/mod.py", merged_at=merged_at)
+        pr.files = ["src/mod.py"]
+        _index(engine, fake, number)
+        _with_details(engine, fake, number)
+
+    backend = open_backend(engine)
+    files = ("src/other.py",)
+    assert backend.files_blind_spot(_query(files=files, before=CUTOFF)) == 2
+    assert backend.files_blind_spot(_query(files=files)) == 0
+
+    # A migrated index has no dated file rows until derive fills them.
+    with engine.begin() as conn:
+        conn.execute(update(s.thread_files).values(first_seen_at=None))
+    assert backend.files_blind_spot(_query(files=files, before=CUTOFF)) == 3
+
+
 def test_a_pull_request_merged_before_the_cutoff_keeps_its_changed_files(
     engine: Engine, fake: FakeGitHub
 ) -> None:

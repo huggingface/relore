@@ -301,19 +301,21 @@ class SearchBackend(ABC):
         """
         if not query.files or not query.repos:
             return 0
-        uncollected = ~exists().where(
-            and_(
-                s.thread_files.c.thread_id == s.documents.c.thread_id,
-                s.thread_files.c.source == CHANGED,
-            )
+        collected = exists().where(
+            s.thread_files.c.thread_id == s.documents.c.thread_id,
+            s.thread_files.c.source == CHANGED,
+            *carried_before(s.thread_files, query.before),
         )
+        if query.before is not None:
+            # An earlier prose mention can date the path. Only the merge dates the diff.
+            collected = collected.where(s.threads.c.merged_at < query.before)
         stmt = (
             select(func.count(distinct(s.documents.c.thread_id)))
             .select_from(s.documents.join(s.threads, s.documents.c.thread_id == s.threads.c.id))
             .where(
                 *self._filters(query, include_files=False),
                 s.threads.c.thread_type == "pr",
-                uncollected,
+                ~collected,
             )
         )
         if query.text.strip():
