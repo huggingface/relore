@@ -85,6 +85,36 @@ def test_a_lifted_function_with_a_multiline_string_still_has_the_same_text(tmp_p
     assert len(copies(str(tmp_path), "f", exact=True).groups) == 1
 
 
+@pytest.mark.parametrize("exact", [False, True])
+def test_indentation_inside_a_string_literal_is_kept_when_a_function_moves(tmp_path, exact) -> None:
+    """Both functions return `"a\\n    b"`: the four spaces are the string's content, not
+    the definition's indentation, so lifting the function into a class must not take them
+    off and the two copies are one group."""
+    (tmp_path / "a.py").write_text('def f():\n    return """a\n    b"""\n')
+    (tmp_path / "b.py").write_text('class M:\n    def f():\n        return """a\n    b"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 1
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_string_literal_that_differs_only_in_its_indentation_is_a_divergence(
+    tmp_path, exact
+) -> None:
+    """The inverse: `"a\\n    b"` in a method and `"a\\nb"` in a function return different
+    strings, and stripping the method's indentation from inside the literal grouped them."""
+    (tmp_path / "a.py").write_text('def f():\n    return """a\nb"""\n')
+    (tmp_path / "b.py").write_text('class M:\n    def f():\n        return """a\n    b"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 2
+
+
+def test_a_blank_line_inside_a_string_literal_is_content(tmp_path) -> None:
+    (tmp_path / "a.py").write_text('def f():\n    return """a\n\nb"""\n')
+    (tmp_path / "b.py").write_text('def f():\n    return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=True).groups) == 2
+
+
 # The shape of the corpus this verb is pointed at: `transformers` generates every
 # `modeling_*.py` from a `modular_*.py`, so two models' copies of one function are the same
 # code with a different config type annotated on the parameter and a different model named

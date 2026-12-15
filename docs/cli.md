@@ -795,7 +795,7 @@ considered, and the one model that had diverged was invisible among 171 that had
 type annotations, docstrings, comments and formatting are normalized away before the
 grouping, along with the definition's own indentation: a function lifted into a class
 groups with its original. Indentation inside the body is kept, because in Python it is
-control flow.
+control flow, and so is the text of a multi-line string, which is content.
 `--exact` keeps the old rule for whoever wants the text, and `--json` carries both hashes
 per copy plus `bodies`, the number of distinct texts inside each shape.
 

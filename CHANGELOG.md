@@ -18,7 +18,8 @@ The client and daemon must run the same version.
 - `copies` keeps indentation inside a body when grouping, in both the default and
   `--exact` modes: only the definition's own indentation is removed, so a `return` inside
   an `if` no longer groups with one after it (#106). A function lifted into a class still
-  groups with its original.
+  groups with its original, and the content of a multi-line string is kept as written, so
+  a lift no longer strips spaces inside a triple-quoted literal.
 - `symbol Class.method` answers "not defined" when no such class defines the method, rather
   than returning the first same-named method of another class (#59). A qualifier that
   matches more than one class is reported (`definitions_matching`, "N definitions match
