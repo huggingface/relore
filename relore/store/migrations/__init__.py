@@ -12,15 +12,23 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import Connection, Engine, func, insert, inspect, select, text
+from sqlalchemy import Connection, Engine, bindparam, func, insert, inspect, select, text
 
-from relore.store.dialect import utcnow
+from relore.ingest.timestamps import parse_timestamp
+from relore.store.dialect import UTCDateTime, utcnow
 from relore.store.schema import (
     documents_history,
     metadata,
+    raw_objects,
     repo_sample,
     schema_migrations,
+    thread_commits,
+    thread_errors,
+    thread_files,
     thread_links,
+    thread_symbols,
+    thread_tests,
+    threads,
 )
 
 log = logging.getLogger(__name__)
@@ -211,6 +219,64 @@ def _file_provenance(conn: Connection) -> None:
     conn.execute(text("ALTER TABLE thread_files ADD COLUMN source TEXT"))
 
 
+def _signal_first_seen(conn: Connection) -> None:
+    """``first_seen_at`` on the five extracted signal tables (temporal-cutoff-map.md 8).
+
+    Section 13's cutoff is enforced on ``documents`` and the five ``thread_*`` tables carry
+    no date, so a path or a symbol first named *after* the cutoff was attributed to the
+    whole thread and selected that thread's pre-cutoff documents. No future text reached
+    the caller -- the leak was in the selection, not the payload -- but an as-of-``T``
+    deployment could not have made the match, which inflates anything that filters or ranks
+    structurally.
+
+    Same shape as step 7 and for the same reason: columns on tables that have existed since
+    step 1, so ``create_all(checkfirst=True)`` will not add them. Nullable, and **no
+    backfill** -- the value is derived, so every row gets one from the next ``relored
+    derive``, which reads ``raw_objects`` and needs no network. Until that runs, null reads
+    as "this index predates the column", and the cutoff drops the row rather than admitting
+    it: an unbounded query is unaffected, and a bounded one is conservative. That is the
+    right direction for a migration whose whole purpose is to stop over-admitting.
+    """
+    column_type = UTCDateTime().compile(conn.dialect)
+    for table in (thread_files, thread_symbols, thread_errors, thread_tests, thread_commits):
+        if "first_seen_at" in {c["name"] for c in inspect(conn).get_columns(table.name)}:
+            continue
+        conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN first_seen_at {column_type}"))
+
+
+def _diff_snapshot_merge(conn: Connection) -> None:
+    """Remember which staged diffs are final so an upgrade need not fetch them again."""
+    if "diff_merged_at" not in {c["name"] for c in inspect(conn).get_columns("threads")}:
+        column_type = UTCDateTime().compile(conn.dialect)
+        conn.execute(text(f"ALTER TABLE threads ADD COLUMN diff_merged_at {column_type}"))
+
+    # Read the merge from the snapshot itself. A REST poll may already know a PR
+    # merged while its staged GraphQL payload still describes the open diff.
+    snapshots = (
+        select(threads.c.id, raw_objects.c.payload)
+        .join_from(
+            threads,
+            raw_objects,
+            (raw_objects.c.repo == threads.c.repo)
+            & (raw_objects.c.thread_number == threads.c.github_number),
+        )
+        .where(raw_objects.c.object_type == "pr_details", threads.c.diff_merged_at.is_(None))
+    )
+    set_date = (
+        threads.update()
+        .where(threads.c.id == bindparam("thread_key"))
+        .values(diff_merged_at=bindparam("snapshot_merge"))
+    )
+    for batch in conn.execute(snapshots.execution_options(yield_per=100)).partitions(100):
+        dates = [
+            {"thread_key": row.id, "snapshot_merge": merged_at}
+            for row in batch
+            if (merged_at := parse_timestamp(row.payload.get("mergedAt"))) is not None
+        ]
+        if dates:
+            conn.execute(set_date, dates)
+
+
 MIGRATIONS: tuple[tuple[int, str, Callable[[Connection], None]], ...] = (
     (1, "portable_core", _portable_core),
     (2, "postgres_search_layer", _postgres_search_layer),
@@ -219,6 +285,8 @@ MIGRATIONS: tuple[tuple[int, str, Callable[[Connection], None]], ...] = (
     (5, "document_history", _document_history),
     (6, "link_claims", _link_claims),
     (7, "file_provenance", _file_provenance),
+    (8, "signal_first_seen", _signal_first_seen),
+    (9, "diff_snapshot_merge", _diff_snapshot_merge),
 )
 
 

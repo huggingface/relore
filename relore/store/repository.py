@@ -25,7 +25,8 @@ DocumentKey = tuple[str, str, int]
 #: place for ever -- and section 6.2 requires that a rebuild reproduce the tier, which is
 #: only true if the reconcile can see it move. ``enclosing_symbol`` joins this tuple when
 #: the code lens lands (milestone 4); it has the same shape of input.
-DERIVED_COLUMNS: tuple[str, ...] = ("trust", "author_is_bot")
+#: A re-derive also repairs creation dates on reviews first indexed without submitted_at.
+DERIVED_COLUMNS: tuple[str, ...] = ("trust", "author_is_bot", "github_created_at")
 
 
 @dataclass(frozen=True)
@@ -148,7 +149,9 @@ def staged_thread_numbers(conn: Connection, repo: str, *, after: int | None = No
     return sorted(int(n) for (n,) in conn.execute(stmt))
 
 
-def merged_pr_numbers(conn: Connection, repo: str, *, after: int | None = None) -> list[int]:
+def merged_pr_numbers(
+    conn: Connection, repo: str, *, after: int | None = None, missing_details: bool = False
+) -> list[int]:
     """Merged PRs, ascending. What counts as precedent (section 3): an unmerged PR's file
     list is not evidence of anything that shipped.
 
@@ -160,6 +163,17 @@ def merged_pr_numbers(conn: Connection, repo: str, *, after: int | None = None) 
         s.threads.c.thread_type == "pr",
         s.threads.c.merged_at.isnot(None),
     )
+    if missing_details:
+        staged = (
+            select(s.raw_objects.c.object_id)
+            .where(
+                s.raw_objects.c.repo == s.threads.c.repo,
+                s.raw_objects.c.thread_number == s.threads.c.github_number,
+                s.raw_objects.c.object_type == "pr_details",
+            )
+            .exists()
+        )
+        stmt = stmt.where(s.threads.c.diff_merged_at.is_(None) | ~staged)
     if after is not None:
         stmt = stmt.where(s.threads.c.github_number > after)
     return sorted(int(n) for (n,) in conn.execute(stmt))
@@ -401,12 +415,19 @@ def keep_versions(
 #: unique constraint: a signal row is its own value, so the identity of a set of them is
 #: the tuple, and :func:`reconcile_signals` compares sets rather than keys. A duplicate is
 #: unrepresentable rather than rejected -- both sides of that comparison are sets.
+#:
+#: ``first_seen_at`` is on the five extracted tables and not on ``links``: section 6's
+#: ``w_rel`` is 0, so no query filters or scores by an edge yet, and a column no predicate
+#: reads is the mistake section 5.3 declines for keywords. It is part of the *row* like
+#: ``trust`` and ``target_thread_id`` are -- a value that appears earlier than the stored
+#: one is a different row and the reconcile has to notice, which it does because the
+#: comparison below is over exactly these columns.
 SIGNAL_TABLES: tuple[tuple[str, Any, tuple[str, ...]], ...] = (
-    ("files", s.thread_files, ("path", "change_type", "source")),
-    ("symbols", s.thread_symbols, ("symbol", "path", "symbol_type")),
-    ("errors", s.thread_errors, ("exception_type", "message_norm")),
-    ("tests", s.thread_tests, ("test_id", "test_function")),
-    ("commits", s.thread_commits, ("sha", "message")),
+    ("files", s.thread_files, ("path", "change_type", "source", "first_seen_at")),
+    ("symbols", s.thread_symbols, ("symbol", "path", "symbol_type", "first_seen_at")),
+    ("errors", s.thread_errors, ("exception_type", "message_norm", "first_seen_at")),
+    ("tests", s.thread_tests, ("test_id", "test_function", "first_seen_at")),
+    ("commits", s.thread_commits, ("sha", "message", "first_seen_at")),
     # Section 13.3. `target_thread_id` is part of the row rather than an update to it, so
     # a target that becomes indexed later changes the row and the reconcile notices --
     # the same reason `trust` is in DERIVED_COLUMNS.
