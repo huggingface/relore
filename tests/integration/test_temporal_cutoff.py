@@ -106,6 +106,17 @@ def test_a_document_with_no_date_is_excluded_rather_than_admitted(
     assert _search(engine, text="undated marker", before=CUTOFF) == []
 
 
+def test_a_comment_without_a_creation_date_cannot_select_other_documents(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    pr = fake.add_pr(1, body="an older opening")
+    comment = fake.add_comment(pr, 100, "look at src/review_only.py", updated_at=BEFORE)
+    del comment["created_at"]
+    _index(engine, fake, 1)
+    assert _search(engine, files=("src/review_only.py",))
+    assert _search(engine, files=("src/review_only.py",), before=CUTOFF) == []
+
+
 def test_the_cutoff_holds_through_every_expansion_leg(engine: Engine, fake: FakeGitHub) -> None:
     """Section 6's expansion fans one call into up to six queries. The cutoff has to ride
     on all of them, and it does because a leg is a ``replace()`` of the caller's query --

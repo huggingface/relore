@@ -130,7 +130,7 @@ def derive_thread(
     # Section 5.3, in the same transaction as the documents it was extracted from: a
     # thread whose signals belong to a body it no longer has is worse than one with no
     # signals, because the `--file`/`--error` filters would answer from it.
-    rows = extract_signals(sources, detail=detail, merged_at=thread_row["merged_at"]).rows()
+    rows = extract_signals(sources, detail=detail, merged_at=thread_row["diff_merged_at"]).rows()
     # Section 13.3: the claim comes from this thread alone, the resolution from the index.
     # A target nobody has indexed yet is stored unresolved rather than dropped -- an open
     # pull request closing an unindexed issue is the *normal* case on a sampled index, and
@@ -207,6 +207,7 @@ def _thread_row(
             or (raw.get("pull_request") or {}).get("merged_at")
             or (detail or {}).get("mergedAt")
         ),
+        "diff_merged_at": parse_timestamp((detail or {}).get("mergedAt")),
         "github_node_id": raw.get("node_id"),
         "indexed_at": utcnow(),
         "metadata": {
@@ -369,15 +370,15 @@ def build_documents(
         # here rather than in the extractor because the rule needs `source_type`, which is
         # a fact about the GitHub object and stops being one by the time the extractor has
         # a string.
+        created_at = parse_timestamp(raw_obj.get("created_at"))
+        if source_type == "review" and created_at is None:
+            created_at = parse_timestamp(raw_obj.get("submitted_at"))
+        updated_at = parse_timestamp(raw_obj.get("updated_at"))
         sources.append(
             {
                 "body_markdown": clean,
                 "metadata": metadata or {},
-                "existed_at": text_existed_at(
-                    source_type,
-                    parse_timestamp(raw_obj.get("created_at")),
-                    parse_timestamp(raw_obj.get("updated_at")),
-                ),
+                "existed_at": text_existed_at(source_type, created_at, updated_at),
             }
         )
         author = raw_obj.get("user") or {}
@@ -402,8 +403,8 @@ def build_documents(
                     "chunking_version": CHUNKING_VERSION,
                     "extractor_version": EXTRACTOR_VERSION,
                     "embedding_model": None,
-                    "github_created_at": parse_timestamp(raw_obj.get("created_at")),
-                    "github_updated_at": parse_timestamp(raw_obj.get("updated_at")),
+                    "github_created_at": created_at,
+                    "github_updated_at": updated_at,
                     "commit_sha": commit_sha,
                     "enclosing_symbol": None,  # the code lens fills this, milestone 4
                     "metadata": metadata or {},

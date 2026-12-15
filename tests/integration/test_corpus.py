@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub, FakeGraphQL
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, select, text, update
 
 from relore.bench.corpus import EXPORT_VERSION, SignalPostFilter, export, signals_at
 from relore.github.graphql import fetch_pr_details
@@ -26,6 +26,7 @@ from relore.search import SearchQuery, open_backend
 from relore.store import repository as repo_layer
 from relore.store import schema as s
 from relore.store.dialect import utcnow
+from relore.store.migrations import migrate
 
 REPO = "owner/name"
 
@@ -413,6 +414,78 @@ def test_the_post_filter_reports_what_it_dropped(engine: Engine, fake: FakeGitHu
 
 
 # -- the diff, which no document carries -----------------------------------
+
+
+def test_rest_review_submission_dates_survive_an_offline_rederive(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    pr = fake.add_pr(1, body="an older opening")
+    review = fake.add_review(pr, 100, "look at src/review_only.py", submitted_at=BEFORE)
+    # REST supplies submitted_at on reviews. Earlier releases stored a null created_at.
+    review.pop("created_at", None)
+    review.pop("updated_at", None)
+    _index(engine, fake, 1)
+    with engine.begin() as conn:
+        conn.execute(
+            update(s.documents)
+            .where(s.documents.c.source_type == "review")
+            .values(github_created_at=None)
+        )
+        derive_thread(conn, REPO, 1)
+        assert derive_thread(conn, REPO, 1).wrote == 0
+
+    query = _query(files=("src/review_only.py",), before=CUTOFF)
+    hits = open_backend(engine).search(query)
+    assert "review" in {hit.source_type for hit in hits}
+    assert SignalPostFilter(engine, CUTOFF).keep(hits, query) == hits
+
+
+def test_migration_recognizes_final_snapshots_already_staged(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    for number, merged_at in [(1, BEFORE), (2, BEFORE), (3, None)]:
+        pr = fake.add_pr(number, merged_at=merged_at)
+        _index(engine, fake, number)
+        _with_details(engine, fake, number)
+    pr.payload.update(state="closed", merged=True, merged_at=BEFORE)
+    _index(engine, fake, 3)
+
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE threads DROP COLUMN diff_merged_at"))
+        conn.execute(s.schema_migrations.delete().where(s.schema_migrations.c.version == 9))
+    assert migrate(engine) == [9]
+    with engine.connect() as conn:
+        assert repo_layer.merged_pr_numbers(conn, REPO, missing_details=True) == [3]
+
+
+def test_a_merge_observed_by_rest_refreshes_an_open_diff(engine: Engine, fake: FakeGitHub) -> None:
+    from relore.ingest.backfill import FILES_PASS, backfill
+
+    pr = fake.add_pr(1, body="consider src/mentioned.py")
+    pr.files = ["src/draft.py", "src/mentioned.py"]
+    _index(engine, fake, 1)
+    _with_details(engine, fake, 1)
+    pr.payload.update(state="closed", merged=True, merged_at=BEFORE)
+    pr.payload["pull_request"]["merged_at"] = BEFORE
+    pr.files = ["src/final.py"]
+    _index(engine, fake, 1)
+
+    backend = open_backend(engine)
+    draft = _query(files=("src/draft.py",), before=CUTOFF)
+    final = _query(files=("src/final.py",), before=CUTOFF)
+    assert backend.search(draft) == []
+    assert backend.files_blind_spot(final) == 1
+    with engine.connect() as conn:
+        thread_id = conn.execute(select(s.threads.c.id)).scalar_one()
+        assert signals_at(conn, thread_id, CUTOFF).files == {"src/mentioned.py"}
+
+    with FakeGraphQL(fake).client() as gql, fake.client() as client:
+        for expected in [1, 0]:
+            result = backfill(engine, client, REPO, gql=gql, only=(FILES_PASS,))
+            assert next(p.staged for p in result.passes if p.name == FILES_PASS) == expected
+    assert backend.search(final)
+    assert backend.files_blind_spot(final) == 0
+    assert backend.search(draft) == []
 
 
 def test_untested_file_lists_are_counted_as_of_the_cutoff(engine: Engine, fake: FakeGitHub) -> None:

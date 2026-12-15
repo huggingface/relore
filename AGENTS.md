@@ -72,7 +72,7 @@ there, not only the bot one — see §10, where the 18-vs-4,071 measurement is r
 
 | Built | Empty — nothing written yet |
 | --- | --- |
-| `store/` — `schema.py`, `dialect.py`, `migrations/` (7 steps), `repository.py`, `documents_history` (§14.1) | `ingest/plugins.py` |
+| `store/` — `schema.py`, `dialect.py`, `migrations/` (9 steps), `repository.py`, `documents_history` (§14.1) | `ingest/plugins.py` |
 | `github/` — `client.py`, `bulk.py`, `graphql.py`, `fetch_thread.py` | `precedents` and `relore precedent` — milestone 4 |
 | `ingest/` — normalize, chunk, timestamps, versions, `extract` (§5.3), `relationships` (§13.3), `index_thread`, `poll`, `backfill`, `sample` (§5.5), `sweep` | `code/` — the *server-side* half of the lens: the working clone, `path_aliases`, `enclosing_symbol` at derive time |
 | `search/` — `SearchBackend` per dialect, filters, caps, the thread view, §6.2's query-kind trust floors, `expansion.py` (§6, §10.4), `ranking.py` (§6, §10.5) | |

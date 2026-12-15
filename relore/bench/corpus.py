@@ -339,7 +339,7 @@ def _merged_diff_paths(conn: Connection, thread_id: int, before: dt.datetime) ->
     prefix of this list that nothing here can reconstruct, so it contributes none of it.
     """
     merged_at = conn.execute(
-        select(s.threads.c.merged_at).where(s.threads.c.id == thread_id)
+        select(s.threads.c.diff_merged_at).where(s.threads.c.id == thread_id)
     ).scalar()
     if merged_at is None or merged_at >= before:
         return set()

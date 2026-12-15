@@ -58,6 +58,8 @@ threads = Table(
     Column("updated_at", UTCDateTime),
     Column("closed_at", UTCDateTime),
     Column("merged_at", UTCDateTime),
+    # The merge observed by the staged GraphQL snapshot that supplied the diff.
+    Column("diff_merged_at", UTCDateTime),
     Column("github_node_id", Text),
     Column("indexed_at", UTCDateTime, nullable=False),
     Column("metadata", json_type(), nullable=False),

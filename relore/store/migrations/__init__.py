@@ -12,12 +12,14 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import Connection, Engine, func, insert, inspect, select, text
+from sqlalchemy import Connection, Engine, bindparam, func, insert, inspect, select, text
 
+from relore.ingest.timestamps import parse_timestamp
 from relore.store.dialect import UTCDateTime, utcnow
 from relore.store.schema import (
     documents_history,
     metadata,
+    raw_objects,
     repo_sample,
     schema_migrations,
     thread_commits,
@@ -26,6 +28,7 @@ from relore.store.schema import (
     thread_links,
     thread_symbols,
     thread_tests,
+    threads,
 )
 
 log = logging.getLogger(__name__)
@@ -241,6 +244,39 @@ def _signal_first_seen(conn: Connection) -> None:
         conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN first_seen_at {column_type}"))
 
 
+def _diff_snapshot_merge(conn: Connection) -> None:
+    """Remember which staged diffs are final so an upgrade need not fetch them again."""
+    if "diff_merged_at" not in {c["name"] for c in inspect(conn).get_columns("threads")}:
+        column_type = UTCDateTime().compile(conn.dialect)
+        conn.execute(text(f"ALTER TABLE threads ADD COLUMN diff_merged_at {column_type}"))
+
+    # Read the merge from the snapshot itself. A REST poll may already know a PR
+    # merged while its staged GraphQL payload still describes the open diff.
+    snapshots = (
+        select(threads.c.id, raw_objects.c.payload)
+        .join_from(
+            threads,
+            raw_objects,
+            (raw_objects.c.repo == threads.c.repo)
+            & (raw_objects.c.thread_number == threads.c.github_number),
+        )
+        .where(raw_objects.c.object_type == "pr_details", threads.c.diff_merged_at.is_(None))
+    )
+    set_date = (
+        threads.update()
+        .where(threads.c.id == bindparam("thread_key"))
+        .values(diff_merged_at=bindparam("snapshot_merge"))
+    )
+    for batch in conn.execute(snapshots.execution_options(yield_per=100)).partitions(100):
+        dates = [
+            {"thread_key": row.id, "snapshot_merge": merged_at}
+            for row in batch
+            if (merged_at := parse_timestamp(row.payload.get("mergedAt"))) is not None
+        ]
+        if dates:
+            conn.execute(set_date, dates)
+
+
 MIGRATIONS: tuple[tuple[int, str, Callable[[Connection], None]], ...] = (
     (1, "portable_core", _portable_core),
     (2, "postgres_search_layer", _postgres_search_layer),
@@ -250,6 +286,7 @@ MIGRATIONS: tuple[tuple[int, str, Callable[[Connection], None]], ...] = (
     (6, "link_claims", _link_claims),
     (7, "file_provenance", _file_provenance),
     (8, "signal_first_seen", _signal_first_seen),
+    (9, "diff_snapshot_merge", _diff_snapshot_merge),
 )
 
 

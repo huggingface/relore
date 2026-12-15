@@ -382,10 +382,6 @@ def test_an_undated_contributor_does_not_unsettle_a_dated_one() -> None:
     """The claim ``first_seen_at < T`` makes is *the thread certainly carried this by* ``T``,
     and one dated document settles that alone. An undated one can only mean the true first
     appearance is earlier, so passing over it cannot admit a value the thread did not have.
-
-    Every ``review`` document in the corpus is undated -- GitHub dates a review with
-    ``submitted_at`` -- so the stricter reading would take 3% of ``thread_files`` out of
-    every cutoff for no soundness at all.
     """
     signals = _dated(("src/mod.py is wrong", None), ("still src/mod.py", "2026-01-01"))
 

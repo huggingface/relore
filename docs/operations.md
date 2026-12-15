@@ -176,6 +176,12 @@ but not yet re-derived has null dates, and a null fails closed — the run is st
 than inflated, and its recall is a floor. The report counts those rows and says so; a
 `relored derive` fills them in, offline.
 
+A review's submission time dates its document and extracted signals. For a PR's
+changed files and commits, the cutoff uses the merge time in the GraphQL snapshot.
+If a REST poll sees the merge first, the next files pass fetches the final snapshot.
+Migration 9 recognizes final snapshots already staged, so upgrading does not require
+fetching those PRs again.
+
 ### The corpus a baseline reads
 
 ```bash

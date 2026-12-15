@@ -308,7 +308,7 @@ class SearchBackend(ABC):
         )
         if query.before is not None:
             # An earlier prose mention can date the path. Only the merge dates the diff.
-            collected = collected.where(s.threads.c.merged_at < query.before)
+            collected = collected.where(s.threads.c.diff_merged_at < query.before)
         stmt = (
             select(func.count(distinct(s.documents.c.thread_id)))
             .select_from(s.documents.join(s.threads, s.documents.c.thread_id == s.threads.c.id))

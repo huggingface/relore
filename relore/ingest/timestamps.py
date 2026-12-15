@@ -63,10 +63,12 @@ def text_existed_at(
     ``None`` propagates rather than defaulting: an undated document says nothing about when
     a value first appeared, so :func:`first_seen_at` passes over it rather than guessing.
     """
+    if created_at is None:
+        return None
     if source_type in EDITABLE_PER_OBJECT and updated_at is not None:
         # ``max`` rather than ``updated_at`` outright: GitHub's clock is not ours, and a row
         # whose edit predates its creation must not buy an earlier bound with the skew.
-        return updated_at if created_at is None else max(created_at, updated_at)
+        return max(created_at, updated_at)
     return created_at
 
 
@@ -79,12 +81,6 @@ def first_seen_at(moments: Iterable[dt.datetime | None]) -> dt.datetime | None:
     thread demonstrably held the value at that instant -- and an undated one can only mean
     the true first appearance is *earlier*, never later. So skipping it cannot admit a
     value the thread did not have, which is the only direction that matters.
-
-    Dropping the whole row instead would be the stricter reading and it is the wrong one.
-    Measured on the 3,064-thread pilot index, every ``review`` document carries no
-    ``github_created_at`` (GitHub dates a review with ``submitted_at``), and letting one
-    poison the rows it shares with dated comments made 3.1% of ``thread_files`` unusable
-    under any cutoff -- a recall cost with no soundness to show for it.
 
     ``None`` when *nothing* is dated, which is the case where nothing is known and the
     ``<`` comparison then drops the row. That is the same fail-closed direction section 13
