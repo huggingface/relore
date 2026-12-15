@@ -21,9 +21,9 @@ which visits *merged* pull requests only (section 3). An in-flight pull request 
 definition unmerged, so for the query this exists for the only available source is the
 body text. Both are read; the body is what makes the answer timely.
 
-**Pull requests only.** The keyword closes an issue when GitHub sees it in a pull request;
-in an issue body "fixes #12" is prose. Extracting it there would manufacture edges that
-GitHub itself does not draw.
+**Pull requests only.** The body supplies claims rather than proof of a GitHub closure;
+for example, "fixes issue: #12" is prose we recognize, not GitHub closing syntax. Issue
+bodies are excluded: their references are not pull requests claiming to fix an issue.
 """
 
 from __future__ import annotations
@@ -32,11 +32,27 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-#: GitHub's own closing keywords, and its own punctuation tolerance: `Fixes #12`,
-#: `fixed: #12`, `Closes  #12`. A bare `#12` is deliberately *not* an edge -- most
-#: cross-references in a pull request body are context, not a claim to resolve.
+#: Closing-keyword prose claims, including `fixes issue: #12`, which is not GitHub
+#: closing syntax. A bare `#12` is not an edge: most references are just context.
 _CLOSES = re.compile(
-    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*#(\d+)",
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*"
+    r"(?:issue\s*:?\s*)?#(\d+)",
+    re.IGNORECASE,
+)
+
+# Full URLs are prose claims too, but only same-repository issue numbers can be
+# represented by the local target_number. Never turn a foreign URL into a local edge.
+_CLOSES_URL = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*"
+    r"(?:issue\s*:?\s*)?(?:\[[^\]\n]*\]\((?=https://github\.com/[^\s)]+\)))?"
+    r"https://github\.com/([^/\s]+)/([^/\s]+)/issues/(\d+)"
+    r"/?(?![\w/-])",
+    re.IGNORECASE,
+)
+
+_CLOSES_QUALIFIED = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*"
+    r"(?:issue\s*:?\s*)?([\w.-]+)/([\w.-]+)#(\d+)(?!\w)",
     re.IGNORECASE,
 )
 
@@ -73,8 +89,13 @@ def extract_links(
     for document in documents:
         if document.get("source_type") != "body":
             continue
-        for match in _CLOSES.finditer(str(document.get("body_markdown") or "")):
+        body = str(document.get("body_markdown") or "")
+        for match in _CLOSES.finditer(body):
             targets.setdefault(int(match.group(1)), None)
+        for pattern in (_CLOSES_URL, _CLOSES_QUALIFIED):
+            for match in pattern.finditer(body):
+                if repo and f"{match.group(1)}/{match.group(2)}".lower() == repo.lower():
+                    targets.setdefault(int(match.group(3)), None)
 
     for node in ((detail or {}).get("closingIssuesReferences") or {}).get("nodes") or []:
         owner = str(((node or {}).get("repository") or {}).get("nameWithOwner") or "")
