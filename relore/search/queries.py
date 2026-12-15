@@ -328,6 +328,11 @@ class Hit:
     #: no use for *why* something ranked; the person has nothing else. Dropped by
     #: ``--compact``.
     breakdown: dict[str, float] = field(default_factory=dict)
+    #: Current thread outcome for search hits (#76). Missing merge evidence is unknown.
+    state: str | None = None
+    merged: bool | None = None
+    state_reason: str | None = None
+    review_decision: str | None = None
 
 
 @dataclass(frozen=True)

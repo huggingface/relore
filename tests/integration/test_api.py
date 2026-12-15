@@ -174,6 +174,48 @@ def test_a_page_that_used_no_filters_carries_none(
     assert payload["query"]["since"] is None
 
 
+def test_closed_prs_keep_their_distinct_outcomes_in_search(
+    engine: Engine, fake: FakeGitHub, client: TestClient
+) -> None:
+    """#76: the abandoned proposal is still evidence, but it did not ship."""
+    merged = fake.add_pr(1, body="decoder", state="closed", merged_at="2026-01-01T00:00:00Z")
+    fake.add_review(merged, 10, "looks good", state="APPROVED")
+    fake.add_pr(2, body="decoder", state="closed")
+    issue = fake.add_issue(3, body="decoder", state="closed")
+    issue.payload["state_reason"] = "not_planned"
+    unknown = fake.add_pr(4, body="decoder", state="closed")
+    del unknown.payload["merged"]
+    _index(engine, fake, 1, 2, 3, 4)
+
+    payload = _search(client, query="decoder", compact=True)
+    hits = {hit["number"]: hit for hit in payload["hits"]}
+    assert hits[1]["state"] == hits[2]["state"] == "closed"
+    assert hits[1]["merged"] is True
+    assert hits[1]["review_decision"] == "approved"
+    assert hits[2]["merged"] is False
+    assert hits[2]["review_decision"] is None
+    assert hits[3]["merged"] is None
+    assert hits[3]["state_reason"] == "not_planned"
+    assert hits[4]["merged"] is None
+    rendered = render_search(payload)
+    assert "#1 pr  merged, approved" in rendered
+    assert "#2 pr  closed, unmerged" in rendered
+    assert "#3 issue  closed, not planned" in rendered
+    assert "#4 pr  closed, unmerged" not in rendered
+
+
+def test_a_past_search_does_not_reveal_a_later_merge(
+    engine: Engine, fake: FakeGitHub, client: TestClient
+) -> None:
+    fake.add_pr(1, body="decoder", state="closed", merged_at="2026-06-01T00:00:00Z")
+    _index(engine, fake, 1)
+
+    payload = _search(client, query="decoder", before="2026-03-01T00:00:00Z")
+    assert payload["hits"][0].get("state") is None
+    assert payload["hits"][0].get("merged") is None
+    assert "merged" not in render_search(payload)
+
+
 # -- a date, not only an age (huggingface/relore#66) -----------------------
 
 
