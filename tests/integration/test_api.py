@@ -22,6 +22,7 @@ from relore import __version__
 from relore.api import ui
 from relore.api.server import AsOf, build_app, serve
 from relore.api.tokens import LABEL_SCOPE, Authenticator, Token
+from relore.ingest.backfill import backfill
 from relore.ingest.index_thread import index_thread
 from relore.render import render_search
 from relore.search.queries import MAX_HITS, MAX_SNIPPET_CHARS
@@ -185,6 +186,8 @@ def test_closed_prs_keep_their_distinct_outcomes_in_search(
     issue.payload["state_reason"] = "not_planned"
     unknown = fake.add_pr(4, body="decoder", state="closed")
     del unknown.payload["merged"]
+    del unknown.payload["merged_at"]
+    del unknown.payload["pull_request"]["merged_at"]
     _index(engine, fake, 1, 2, 3, 4)
 
     payload = _search(client, query="decoder", compact=True)
@@ -202,6 +205,31 @@ def test_closed_prs_keep_their_distinct_outcomes_in_search(
     assert "#2 pr  closed, unmerged" in rendered
     assert "#3 issue  closed, not planned" in rendered
     assert "#4 pr  closed, unmerged" not in rendered
+
+
+def test_bulk_search_distinguishes_a_null_merge_time_from_a_missing_one(
+    engine: Engine, fake: FakeGitHub, client: TestClient
+) -> None:
+    """The /issues listing only carries merge times inside pull_request."""
+    unmerged = fake.add_pr(1, body="decoder", state="closed")
+    unknown = fake.add_pr(2, body="decoder", state="closed")
+    merged = fake.add_pr(3, body="decoder", state="closed", merged_at="2026-01-01T00:00:00Z")
+    for pr in (unmerged, unknown, merged):
+        del pr.payload["merged"]
+        del pr.payload["merged_at"]
+    del unknown.payload["pull_request"]["merged_at"]
+
+    with fake.client() as github:
+        backfill(engine, github, REPO, only=("threads", "derive"))
+
+    payload = _search(client, query="decoder", compact=True)
+    hits = {hit["number"]: hit for hit in payload["hits"]}
+    assert hits[1]["merged"] is False
+    assert hits[2]["merged"] is None
+    assert hits[3]["merged"] is True
+    rendered = render_search(payload)
+    assert "#1 pr  closed, unmerged" in rendered
+    assert "#2 pr  closed, unmerged" not in rendered
 
 
 def test_a_past_search_does_not_reveal_a_later_merge(

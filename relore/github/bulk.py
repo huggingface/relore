@@ -41,9 +41,8 @@ class BulkObject:
 def walk_threads(client: GitHubClient, repo: str, since: str | None = None) -> Iterator[BulkObject]:
     """Every issue and PR, ascending by ``updated_at``.
 
-    ~475 requests on the reference repository. The list payload is not the whole story
-    for a PR -- ``merged_at``, ``merged_by`` and the diff stats live only on
-    ``GET /pulls/{n}`` -- which is what the per-PR pass is for.
+    ~475 requests on the reference repository. A PR can carry
+    ``pull_request.merged_at`` here. The per-PR pass adds the merger and diff stats.
     """
     params: dict[str, Any] = {"state": "all", "sort": "updated", "direction": "asc"}
     if since:

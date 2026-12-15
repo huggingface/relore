@@ -182,6 +182,7 @@ def _thread_row(
     ``reviews`` are the staged review objects, read only for the decision they add up to.
     """
     reviews = reviews or []
+    pull = raw.get("pull_request") or {}
     labels = [
         label["name"] if isinstance(label, dict) else str(label)
         for label in raw.get("labels") or []
@@ -204,9 +205,7 @@ def _thread_row(
         # backfilled PR unmerged -- and section 6.2 treats a merged PR as precedent
         # whoever wrote it.
         "merged_at": parse_timestamp(
-            raw.get("merged_at")
-            or (raw.get("pull_request") or {}).get("merged_at")
-            or (detail or {}).get("mergedAt")
+            raw.get("merged_at") or pull.get("merged_at") or (detail or {}).get("mergedAt")
         ),
         "github_node_id": raw.get("node_id"),
         "indexed_at": utcnow(),
@@ -227,6 +226,14 @@ def _thread_row(
             if key in raw
         },
     }
+    # Bulk /issues omits the merged flag. Only an explicit null rules out a merge.
+    if (
+        thread_type == "pr"
+        and row["merged_at"] is None
+        and "merged_at" in pull
+        and pull["merged_at"] is None
+    ):
+        row["metadata"].setdefault("merged", False)
     if detail:
         row["metadata"].update(
             {
