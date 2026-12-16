@@ -254,6 +254,13 @@ def _thread_row(
             row["metadata"]["merged_by"] = merged_by
         if detail.get("truncated_files") or detail.get("truncated_commits"):
             row["metadata"]["graphql_truncated"] = True
+        # A null entry in the diff's page is skipped by the files pass (#120), which
+        # leaves a hole *inside* the collected range: with `[a.py, null, c.py]` the
+        # missing path may sort before `c.py`. The renderer's "first N in path order,
+        # cut after X" would then rule out a path that may be the missing one, so the
+        # page says it has a gap and the cut is not named.
+        if any(not node for node in ((detail.get("files") or {}).get("nodes") or [])):
+            row["metadata"]["files_page_gap"] = True
     row["metadata"].update(_events(raw, detail, reviews))
     return row, labels
 
@@ -291,6 +298,15 @@ def _events(
     if decision:
         out["review_decision"] = decision
         out["review_decision_by"] = deciders
+    # A null review entry is skipped (#120), but it is a review the decision above never
+    # saw, and it may have been the decisive one: a later approval, or a block. Counted so
+    # the thread can say its review status rests on partial reviews instead of reading
+    # "nobody has approved or blocked it" off a list with a hole in it.
+    missing = sum(
+        1 for node in ((detail or {}).get("reviews") or {}).get("nodes") or [] if not node
+    )
+    if missing:
+        out["reviews_missing"] = missing
     return out
 
 
@@ -333,7 +349,12 @@ def _graphql_reviews(detail: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The per-PR pass's reviews, in the REST shape the rule above reads."""
     if not detail:
         return []
-    return [_review_from_graphql(node) for node in (detail.get("reviews") or {}).get("nodes") or []]
+    # A null review entry is skipped, as in the files pass (#120).
+    return [
+        _review_from_graphql(node)
+        for node in (detail.get("reviews") or {}).get("nodes") or []
+        if node
+    ]
 
 
 def build_documents(
@@ -443,6 +464,9 @@ def build_documents(
     rest_reviews = {str(review["_object_id"]) for review in raw.get("review", [])}
     for detail in raw.get("pr_details", []):
         for node in (detail.get("reviews") or {}).get("nodes") or []:
+            # A null review entry is skipped, as in the files pass (#120).
+            if not node:
+                continue
             source_id = str(node.get("databaseId") or "")
             if not source_id or source_id in rest_reviews:
                 continue

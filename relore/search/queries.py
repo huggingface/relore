@@ -333,6 +333,9 @@ class Hit:
     merged: bool | None = None
     state_reason: str | None = None
     review_decision: str | None = None
+    #: Review entries GitHub returned as null, as on :class:`ThreadView`: when nonzero the
+    #: decision rests on partial reviews (huggingface/relore#120).
+    reviews_missing: int = 0
 
 
 @dataclass(frozen=True)
@@ -376,6 +379,9 @@ class ThreadView:
     #: being diagnosed.
     files_total: int | None = None
     files_collected: int = 0
+    #: The collected page held a null entry, so it is not a prefix in path order and no
+    #: cut point can be named (huggingface/relore#120).
+    files_page_gap: bool = False
     links: tuple[dict[str, Any], ...] = ()
     #: Events, not prose (issue #22): ``state: closed`` cannot separate *withdrawn by its
     #: author* from *closed as a duplicate*, and ``focus`` never finds a closure because
@@ -387,6 +393,9 @@ class ThreadView:
     review_decision: str | None = None
     review_decision_by: tuple[str, ...] = ()
     requested_reviewers: tuple[str, ...] = ()
+    #: Review entries GitHub returned as null, which the decision could not read: when
+    #: nonzero the decision (or its absence) rests on partial reviews (huggingface/relore#120).
+    reviews_missing: int = 0
     #: Comments, not documents. A long comment is several documents, so counting rows
     #: overstated the thread and made ``10 of 89 comments`` a count of two different
     #: things (huggingface/relore#18).
@@ -473,6 +482,8 @@ class Claim:
     state_reason: str | None = None
     closed_by: str | None = None
     review_decision: str | None = None
+    #: As on :class:`ThreadView` (huggingface/relore#120).
+    reviews_missing: int = 0
 
 
 @dataclass(frozen=True)

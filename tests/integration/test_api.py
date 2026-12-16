@@ -244,6 +244,112 @@ def test_a_past_search_does_not_reveal_a_later_merge(
     assert "merged" not in render_search(payload)
 
 
+def _derive_pr_with_reviews(engine: Engine, number: int, reviews: list) -> None:
+    """Stage the per-PR GraphQL pass's review list for one PR and re-derive it."""
+    from relore.ingest.index_thread import derive_thread
+    from relore.store import repository as repo_layer
+    from relore.store.dialect import utcnow
+
+    with engine.begin() as conn:
+        repo_layer.stage_raw(
+            conn,
+            REPO,
+            [
+                {
+                    "repo": REPO,
+                    "object_type": "pr_details",
+                    "object_id": str(number),
+                    "thread_number": number,
+                    "payload": {"reviews": {"nodes": reviews}},
+                    "fetched_at": utcnow(),
+                    "github_updated_at": None,
+                }
+            ],
+        )
+        derive_thread(conn, REPO, number)
+
+
+_APPROVAL = {
+    "databaseId": 300,
+    "body": "looks right to me",
+    "state": "APPROVED",
+    "author": {"login": "ydshieh", "__typename": "User"},
+    "authorAssociation": "MEMBER",
+    "submittedAt": "2026-01-02T00:00:00Z",
+    "url": "https://github.com/owner/name/pull/1#pullrequestreview-300",
+    "commit": {"oid": "abc1234"},
+}
+
+
+def _approved_past_a_null_review(engine: Engine, fake: FakeGitHub) -> None:
+    """An open PR that closes #2, with one approval and one review entry that came back
+    null -- which could have held a later request for changes (huggingface/relore#120)."""
+    fake.add_issue(2, body="the decoder crashes")
+    fake.add_pr(1, body="Fixes #2 in the decoder", state="open")
+    _index(engine, fake, 1, 2)
+    _derive_pr_with_reviews(engine, 1, [_APPROVAL, None])
+
+
+def test_a_search_hit_qualifies_an_approval_read_past_a_null_review(
+    engine: Engine, fake: FakeGitHub, client: TestClient
+) -> None:
+    _approved_past_a_null_review(engine, fake)
+
+    payload = _search(client, query="decoder", compact=True)
+    hit = {hit["number"]: hit for hit in payload["hits"]}[1]
+    assert hit["review_decision"] == "approved"
+    assert hit["reviews_missing"] == 1
+    rendered = render_search(payload)
+    assert "#1 pr  open, approved — from partial reviews: 1 review entry missing" in rendered
+
+
+def test_an_inflight_claim_qualifies_an_approval_read_past_a_null_review(
+    engine: Engine, fake: FakeGitHub, client: TestClient
+) -> None:
+    _approved_past_a_null_review(engine, fake)
+
+    body = client.get("/api/v1/inflight/2").json()
+    (claim,) = body["claims"]
+    assert claim["number"] == 1
+    assert claim["review_decision"] == "approved"
+    assert claim["reviews_missing"] == 1
+    rendered = client.get("/api/v1/inflight/2?render=true").json()["rendered"]
+    assert "(approved — from partial reviews: 1 review entry missing)" in rendered
+
+
+def test_complete_reviews_leave_the_verdict_unqualified_in_search_and_inflight(
+    engine: Engine, fake: FakeGitHub, client: TestClient
+) -> None:
+    """The contrast: the same approval with no null entry is stated as it was."""
+    fake.add_issue(2, body="the decoder crashes")
+    fake.add_pr(1, body="Fixes #2 in the decoder", state="open")
+    _index(engine, fake, 1, 2)
+    _derive_pr_with_reviews(engine, 1, [_APPROVAL])
+
+    payload = _search(client, query="decoder", compact=True)
+    hit = {hit["number"]: hit for hit in payload["hits"]}[1]
+    assert hit["reviews_missing"] == 0
+    assert "#1 pr  open, approved  [" in render_search(payload)
+    assert client.get("/api/v1/inflight/2").json()["claims"][0]["reviews_missing"] == 0
+    rendered = client.get("/api/v1/inflight/2?render=true").json()["rendered"]
+    assert "(approved)" in rendered
+    assert "partial" not in rendered
+
+
+def test_a_past_search_still_omits_the_missing_review_count(
+    engine: Engine, fake: FakeGitHub, client: TestClient
+) -> None:
+    """The count belongs to the current review outcome, which a historical search does not
+    carry (#76)."""
+    _approved_past_a_null_review(engine, fake)
+
+    payload = _search(client, query="decoder", before="2026-06-01T00:00:00Z")
+    hit = {hit["number"]: hit for hit in payload["hits"]}[1]
+    assert "review_decision" not in hit
+    assert "reviews_missing" not in hit
+    assert "partial" not in render_search(payload)
+
+
 # -- a date, not only an age (huggingface/relore#66) -----------------------
 
 
