@@ -155,6 +155,15 @@ def _filters_applied(query: dict[str, Any]) -> list[str]:
     return applied
 
 
+def _hit_outcome(hit: dict[str, Any]) -> str:
+    state = hit.get("state")
+    parts = ["merged" if hit.get("merged") else state]
+    if state == "closed" and hit.get("merged") is False:
+        parts.append("unmerged")
+    parts.extend((hit.get("state_reason"), hit.get("review_decision")))
+    return ", ".join(part.replace("_", " ") for part in parts if part)
+
+
 def _hit_lines(index: int, hit: dict[str, Any], note: str = "") -> list[str]:
     """One hit. ``compact`` does not reach here: it shortens the snippet server-side and
     drops the score breakdown from the JSON, and the score is no longer rendered at all.
@@ -163,10 +172,10 @@ def _hit_lines(index: int, hit: dict[str, Any], note: str = "") -> list[str]:
     of a longer comment rather than a comment of its own.
     """
     tier = TRUST_LABEL.get(str(hit.get("trust")), str(hit.get("trust")))
-    head = (
-        f"{index}. {hit.get('repo')}#{hit.get('number')} {hit.get('type')}  "
-        f"[{tier}]  {hit.get('age')}  {hit.get('source_type')}"
-    )
+    head = f"{index}. {hit.get('repo')}#{hit.get('number')} {hit.get('type')}"
+    if outcome := _hit_outcome(hit):
+        head += f"  {outcome}"
+    head += f"  [{tier}]  {hit.get('age')}  {hit.get('source_type')}"
     if hit.get("author"):
         head += f"  @{hit['author']}"
     if note:

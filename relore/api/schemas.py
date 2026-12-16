@@ -171,6 +171,13 @@ def hit_json(hit: Hit, *, compact: bool = False) -> dict[str, Any]:
         "source_id": hit.source_id,
         "chunk_index": hit.chunk_index,
     }
+    if hit.state or hit.merged is not None or hit.state_reason or hit.review_decision:
+        out.update(
+            state=hit.state,
+            merged=hit.merged,
+            state_reason=hit.state_reason,
+            review_decision=hit.review_decision,
+        )
     # Absent rather than 1 where nobody counted: corpus-wide search does not pay for the
     # aggregate, and "1 of 1" would be a claim it cannot make.
     if hit.passages:
