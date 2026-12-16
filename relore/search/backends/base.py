@@ -366,10 +366,7 @@ class SearchBackend(ABC):
         stmt = (
             select(
                 s.documents.c.id,
-                s.threads.c.repo,
-                s.threads.c.github_number,
-                s.threads.c.thread_type,
-                s.threads.c.title,
+                *_HIT_THREAD_COLUMNS,
                 s.documents.c.source_type,
                 s.documents.c.source_id,
                 s.documents.c.chunk_index,
@@ -451,10 +448,7 @@ class SearchBackend(ABC):
             select(
                 s.documents.c.id,
                 s.documents.c.thread_id,
-                s.threads.c.repo,
-                s.threads.c.github_number,
-                s.threads.c.thread_type,
-                s.threads.c.title,
+                *_HIT_THREAD_COLUMNS,
                 s.documents.c.source_type,
                 # Which comment, and which piece of it: a hit is a *document*, and a long
                 # comment is several. Two of them on one page share a URL and read as two
@@ -722,7 +716,14 @@ class SearchBackend(ABC):
         return exists().where(and_(table.c.thread_id == s.documents.c.thread_id, match))
 
     def _hit(self, row: Any, query: SearchQuery) -> Hit:
+        # Only the latest outcome is indexed. It may postdate a historical search (#76).
+        current = query.before is None
+        meta = (row.thread_meta or {}) if current else {}
         return Hit(
+            state=row.state if current else None,
+            merged=True if current and row.merged_at is not None else meta.get("merged"),
+            state_reason=meta.get("state_reason"),
+            review_decision=meta.get("review_decision"),
             repo=row.repo,
             number=int(row.github_number),
             thread_type=row.thread_type,
@@ -1717,6 +1718,16 @@ class SearchBackend(ABC):
 
 _SQUASHED = re.compile(r"\(#(\d+)\)\s*$")
 
+
+_HIT_THREAD_COLUMNS = (
+    s.threads.c.repo,
+    s.threads.c.github_number,
+    s.threads.c.thread_type,
+    s.threads.c.title,
+    s.threads.c.state,
+    s.threads.c.merged_at,
+    s.threads.c.metadata.label("thread_meta"),
+)
 
 #: What :func:`_claim` reads. One list, so ``inflight`` and ``thread_heads`` cannot drift.
 _CLAIM_COLUMNS = (
