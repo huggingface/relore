@@ -60,6 +60,86 @@ def test_copies_ignores_indentation_so_a_lifted_function_is_not_a_divergence(tmp
 
     assert len(result.copies) == 2
     assert len(result.groups) == 1
+    assert len(copies(str(tmp_path), "compute_default_rope_parameters", exact=True).groups) == 1
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_indentation_inside_the_body_is_control_flow_not_formatting(tmp_path, exact) -> None:
+    """`return 2` after the `if` and `return 2` inside it are different functions: called
+    with a false flag, one returns 2 and the other None (#106)."""
+    (tmp_path / "a.py").write_text("def f(flag):\n    if flag:\n        return 1\n    return 2\n")
+    (tmp_path / "b.py").write_text(
+        "def f(flag):\n    if flag:\n        return 1\n        return 2\n"
+    )
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 2
+
+
+def test_a_lifted_function_with_a_multiline_string_still_has_the_same_text(tmp_path) -> None:
+    """A string's continuation lines are not indented with the definition, so they are
+    left as they are rather than letting them cancel the lift."""
+    source = 'def f():\n    return """a\nb"""\n'
+    (tmp_path / "a.py").write_text(source)
+    (tmp_path / "b.py").write_text('class M:\n    def f():\n        return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=True).groups) == 1
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_indentation_inside_a_string_literal_is_kept_when_a_function_moves(tmp_path, exact) -> None:
+    """Both functions return `"a\\n    b"`: the four spaces are the string's content, not
+    the definition's indentation, so lifting the function into a class must not take them
+    off and the two copies are one group."""
+    (tmp_path / "a.py").write_text('def f():\n    return """a\n    b"""\n')
+    (tmp_path / "b.py").write_text('class M:\n    def f():\n        return """a\n    b"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 1
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_string_literal_that_differs_only_in_its_indentation_is_a_divergence(
+    tmp_path, exact
+) -> None:
+    """The inverse: `"a\\n    b"` in a method and `"a\\nb"` in a function return different
+    strings, and stripping the method's indentation from inside the literal grouped them."""
+    (tmp_path / "a.py").write_text('def f():\n    return """a\nb"""\n')
+    (tmp_path / "b.py").write_text('class M:\n    def f():\n        return """a\n    b"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 2
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_trailing_whitespace_on_a_literal_s_opening_line_is_content(tmp_path, exact) -> None:
+    """`"a \\nb"` and `"a\\nb"` are different strings: the space before the newline sits
+    inside the literal on its opening line, so it is not trailing whitespace to strip."""
+    (tmp_path / "a.py").write_text('def f():\n    return """a \nb"""\n')
+    (tmp_path / "b.py").write_text('def f():\n    return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 2
+
+
+def test_trailing_whitespace_on_an_f_string_s_opening_line_is_content(tmp_path) -> None:
+    (tmp_path / "a.py").write_text('def f(x):\n    return f"""a {x} \nb"""\n')
+    (tmp_path / "b.py").write_text('def f(x):\n    return f"""a {x}\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=True).groups) == 2
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_trailing_whitespace_after_code_still_does_not_count(tmp_path, exact) -> None:
+    """The contrast: a space after the closing quotes, or after a line of code, is not part
+    of any value, so it still does not split a group."""
+    (tmp_path / "a.py").write_text('def f():\n    x = 1 \n    return """a\nb""" \n')
+    (tmp_path / "b.py").write_text('def f():\n    x = 1\n    return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 1
+
+
+def test_a_blank_line_inside_a_string_literal_is_content(tmp_path) -> None:
+    (tmp_path / "a.py").write_text('def f():\n    return """a\n\nb"""\n')
+    (tmp_path / "b.py").write_text('def f():\n    return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=True).groups) == 2
 
 
 # The shape of the corpus this verb is pointed at: `transformers` generates every

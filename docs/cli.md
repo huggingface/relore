@@ -796,7 +796,9 @@ def compute_default_rope_parameters(config: LlamaConfig,  device=None, **kwargs)
 — so every model was its own shape before any difference in what it *computes* was
 considered, and the one model that had diverged was invisible among 171 that had not. So
 type annotations, docstrings, comments and formatting are normalized away before the
-grouping, along with indentation: a function lifted into a class groups with its original.
+grouping, along with the definition's own indentation: a function lifted into a class
+groups with its original. Indentation inside the body is kept, because in Python it is
+control flow, and so is the text of a multi-line string, which is content.
 `--exact` keeps the old rule for whoever wants the text, and `--json` carries both hashes
 per copy plus `bodies`, the number of distinct texts inside each shape.
 
