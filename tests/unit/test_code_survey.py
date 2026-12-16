@@ -108,6 +108,33 @@ def test_a_string_literal_that_differs_only_in_its_indentation_is_a_divergence(
     assert len(copies(str(tmp_path), "f", exact=exact).groups) == 2
 
 
+@pytest.mark.parametrize("exact", [False, True])
+def test_trailing_whitespace_on_a_literal_s_opening_line_is_content(tmp_path, exact) -> None:
+    """`"a \\nb"` and `"a\\nb"` are different strings: the space before the newline sits
+    inside the literal on its opening line, so it is not trailing whitespace to strip."""
+    (tmp_path / "a.py").write_text('def f():\n    return """a \nb"""\n')
+    (tmp_path / "b.py").write_text('def f():\n    return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 2
+
+
+def test_trailing_whitespace_on_an_f_string_s_opening_line_is_content(tmp_path) -> None:
+    (tmp_path / "a.py").write_text('def f(x):\n    return f"""a {x} \nb"""\n')
+    (tmp_path / "b.py").write_text('def f(x):\n    return f"""a {x}\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=True).groups) == 2
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_trailing_whitespace_after_code_still_does_not_count(tmp_path, exact) -> None:
+    """The contrast: a space after the closing quotes, or after a line of code, is not part
+    of any value, so it still does not split a group."""
+    (tmp_path / "a.py").write_text('def f():\n    x = 1 \n    return """a\nb""" \n')
+    (tmp_path / "b.py").write_text('def f():\n    x = 1\n    return """a\nb"""\n')
+
+    assert len(copies(str(tmp_path), "f", exact=exact).groups) == 1
+
+
 def test_a_blank_line_inside_a_string_literal_is_content(tmp_path) -> None:
     (tmp_path / "a.py").write_text('def f():\n    return """a\n\nb"""\n')
     (tmp_path / "b.py").write_text('def f():\n    return """a\nb"""\n')
