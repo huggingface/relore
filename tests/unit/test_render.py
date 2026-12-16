@@ -1101,6 +1101,31 @@ def test_inflight_says_how_a_closed_claimant_was_closed() -> None:
     assert "closed (duplicate) by @ydshieh" in duplicate
 
 
+def test_inflight_qualifies_a_verdict_read_past_a_null_review() -> None:
+    """A review entry GitHub returned as null could have been a later block
+    (huggingface/relore#120)."""
+    claim = {
+        "repo": "owner/name",
+        "number": 48672,
+        "type": "pr",
+        "title": "fix it",
+        "author": "blipbyte",
+        "state": "open",
+        "draft": False,
+        "merged": False,
+        "age": "8h",
+        "relationship": "closes",
+        "review_decision": "approved",
+    }
+    page = {"repo": "owner/name", "number": 48630, "claims_total": 1, "links_indexed": 12}
+    whole = render_inflight({**page, "claims": [claim]})
+    partial = render_inflight({**page, "claims": [{**claim, "reviews_missing": 2}]})
+
+    assert "(approved)" in whole
+    assert "partial" not in whole
+    assert "(approved — from partial reviews: 2 review entries missing)" in partial
+
+
 def test_inflight_distinguishes_a_clean_answer_from_an_unanswerable_one() -> None:
     """ "Nobody is working on this" and "this index cannot tell you" are opposite
     instructions, and both come back as an empty list."""

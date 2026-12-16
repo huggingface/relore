@@ -155,13 +155,34 @@ def _filters_applied(query: dict[str, Any]) -> list[str]:
     return applied
 
 
+def _review_verdict(head: dict[str, Any]) -> str | None:
+    """``approved``, or ``approved — from partial reviews: 1 review entry missing``.
+
+    A review entry GitHub returned as null may have held a later block, so a verdict read
+    around one is qualified wherever it is shown, not only on ``thread``
+    (huggingface/relore#120).
+    """
+    decision = head.get("review_decision")
+    if not decision:
+        return None
+    verdict = decision.replace("_", " ")
+    missing = int(head.get("reviews_missing") or 0)
+    if missing:
+        entries = f"{missing} review entr{'y' if missing == 1 else 'ies'}"
+        verdict += f" — from partial reviews: {entries} missing"
+    return verdict
+
+
 def _hit_outcome(hit: dict[str, Any]) -> str:
     state = hit.get("state")
     parts = ["merged" if hit.get("merged") else state]
     if state == "closed" and hit.get("merged") is False:
         parts.append("unmerged")
-    parts.extend((hit.get("state_reason"), hit.get("review_decision")))
-    return ", ".join(part.replace("_", " ") for part in parts if part)
+    parts.append(hit.get("state_reason"))
+    parts = [part.replace("_", " ") for part in parts if part]
+    if verdict := _review_verdict(hit):
+        parts.append(verdict)
+    return ", ".join(parts)
 
 
 def _hit_lines(index: int, hit: dict[str, Any], note: str = "") -> list[str]:
@@ -548,8 +569,8 @@ def _claim_state(claim: dict[str, Any]) -> list[str]:
             parts.append(f"({reason.replace('_', ' ')})")
         if closer:
             parts.append("by its author" if closer == claim.get("author") else f"by @{closer}")
-    elif claim.get("review_decision"):
-        parts.append(f"({claim['review_decision'].replace('_', ' ')})")
+    elif verdict := _review_verdict(claim):
+        parts.append(f"({verdict})")
     return parts
 
 

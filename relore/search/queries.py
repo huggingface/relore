@@ -333,6 +333,9 @@ class Hit:
     merged: bool | None = None
     state_reason: str | None = None
     review_decision: str | None = None
+    #: Review entries GitHub returned as null, as on :class:`ThreadView`: when nonzero the
+    #: decision rests on partial reviews (huggingface/relore#120).
+    reviews_missing: int = 0
 
 
 @dataclass(frozen=True)
@@ -479,6 +482,8 @@ class Claim:
     state_reason: str | None = None
     closed_by: str | None = None
     review_decision: str | None = None
+    #: As on :class:`ThreadView` (huggingface/relore#120).
+    reviews_missing: int = 0
 
 
 @dataclass(frozen=True)

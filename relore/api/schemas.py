@@ -177,6 +177,10 @@ def hit_json(hit: Hit, *, compact: bool = False) -> dict[str, Any]:
             merged=hit.merged,
             state_reason=hit.state_reason,
             review_decision=hit.review_decision,
+            # Null review entries: the decision is from partial reviews when nonzero
+            # (huggingface/relore#120). Inside this block, so a historical search, which
+            # carries no current outcome, still omits it.
+            reviews_missing=hit.reviews_missing,
         )
     # Absent rather than 1 where nobody counted: corpus-wide search does not pay for the
     # aggregate, and "1 of 1" would be a claim it cannot make.
@@ -208,6 +212,7 @@ def claim_json(claim: Claim) -> dict[str, Any]:
         "state_reason": claim.state_reason,
         "closed_by": claim.closed_by,
         "review_decision": claim.review_decision,
+        "reviews_missing": claim.reviews_missing,
         "age": claim.age,
         "date": render_stamp(claim.created_at),
         "relationship": claim.relationship,

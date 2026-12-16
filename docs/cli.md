@@ -1032,7 +1032,9 @@ call, so "within a version" is something you can rely on rather than hope for:
   reviews (`review: approved by @login — from partial reviews: 1 review entry came back
   empty and may hold a verdict`, or `no approval or block among the reviews collected`
   instead of `nobody has approved or blocked it`); `reviews_missing` in `--json` is the
-  count;
+  count. A `search` hit and an `inflight` claim carry the same `reviews_missing` and
+  qualify the verdict they show (`approved — from partial reviews: 1 review entry
+  missing`); a historical search carries no current review outcome, so neither;
 - the comment head line names every reason a comment is not on the page — the cap, the
   sampling, the focus, and the trust tier — and ends with what the thread is current to. A
   count printed after a filter, with the filter unmentioned, is the failure this whole

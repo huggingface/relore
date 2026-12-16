@@ -34,7 +34,9 @@ The client and daemon must run the same version.
   point, since the missing path may sort before it (`files_page_gap` in `--json`). When the
   review list held one, the review line says the status is from partial reviews rather than
   "nobody has approved or blocked it" or an unqualified decision (`reviews_missing` in
-  `--json` and `brief`).
+  `--json` and `brief`). `search` hits and `inflight` claims carry the same count and
+  qualify the verdict they show (`open, approved — from partial reviews: 1 review entry
+  missing`); a historical search still omits current review outcomes.
 - `why` reads review comments and review bodies of its own repository only. A PR number
   matched across repositories, so `trl#N`'s blame could quote `transformers#N`'s review.
 

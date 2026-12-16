@@ -724,6 +724,7 @@ class SearchBackend(ABC):
             merged=True if current and row.merged_at is not None else meta.get("merged"),
             state_reason=meta.get("state_reason"),
             review_decision=meta.get("review_decision"),
+            reviews_missing=int(meta.get("reviews_missing") or 0),
             repo=row.repo,
             number=int(row.github_number),
             thread_type=row.thread_type,
@@ -1766,6 +1767,7 @@ def _claim(row: Any, relationship: str) -> Claim:
         state_reason=meta.get("state_reason"),
         closed_by=meta.get("closed_by"),
         review_decision=meta.get("review_decision"),
+        reviews_missing=int(meta.get("reviews_missing") or 0),
     )
 
 
