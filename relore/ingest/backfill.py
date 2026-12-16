@@ -140,8 +140,8 @@ def _files_pass(
     second global derive pass: a kill costs one batch either way, and this way the index is
     never carrying staged detail nobody has read.
 
-    **PRs whose detail is already staged are skipped**, which is what makes a second run
-    cost the PRs merged since the first rather than the whole history again -- 20,429 of
+    **Merged PRs with a final snapshot already staged are skipped.** A second run costs
+    the PRs merged since the first rather than the whole history again -- 20,429 of
     them on `transformers`, hours of points, to collect the dozen the poll has since found.
     The poller stages no detail (it runs the `threads` pass only), so those PRs carry no
     diff stats, no `merged_by` and no reviews until this runs: cheap enough to schedule is
@@ -152,7 +152,7 @@ def _files_pass(
     with engine.connect() as conn:
         resume = repo_layer.get_cursor(conn, repo, FILES_PASS)
         after = int(resume) if resume else None
-        numbers = repo_layer.merged_pr_numbers(conn, repo, after=after)
+        numbers = repo_layer.merged_pr_numbers(conn, repo, after=after, missing_details=not refresh)
         # Open PRs are walked too, and walked *again* on every run. A merged PR's diff is
         # final; an open one is the answer to "is somebody already touching this file",
         # and it changes with every push. Leaving them out is what made `--file` blind to
@@ -161,9 +161,6 @@ def _files_pass(
         if after is not None:
             still_open = {number for number in still_open if number > after}
         authority = repo_layer.get_authority(conn, repo)
-        if not refresh:
-            staged = repo_layer.staged_object_ids(conn, repo, "pr_details")
-            numbers = [number for number in numbers if str(number) not in staged]
         numbers = sorted(set(numbers) | still_open)
     if resume:
         log.info("%s: resuming the %s pass after PR %s", repo, FILES_PASS, resume)

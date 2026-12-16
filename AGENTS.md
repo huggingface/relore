@@ -72,7 +72,7 @@ there, not only the bot one — see §10, where the 18-vs-4,071 measurement is r
 
 | Built | Empty — nothing written yet |
 | --- | --- |
-| `store/` — `schema.py`, `dialect.py`, `migrations/` (7 steps), `repository.py`, `documents_history` (§14.1) | `ingest/plugins.py` |
+| `store/` — `schema.py`, `dialect.py`, `migrations/` (9 steps), `repository.py`, `documents_history` (§14.1) | `ingest/plugins.py` |
 | `github/` — `client.py`, `bulk.py`, `graphql.py`, `fetch_thread.py` | `precedents` and `relore precedent` — milestone 4 |
 | `ingest/` — normalize, chunk, timestamps, versions, `extract` (§5.3), `relationships` (§13.3), `index_thread`, `poll`, `backfill`, `sample` (§5.5), `sweep` | `code/` — the *server-side* half of the lens: the working clone, `path_aliases`, `enclosing_symbol` at derive time |
 | `search/` — `SearchBackend` per dialect, filters, caps, the thread view, §6.2's query-kind trust floors, `expansion.py` (§6, §10.4), `ranking.py` (§6, §10.5) | |
@@ -389,7 +389,7 @@ RELORE_API=http://localhost:8080 relore search "some error text"
 | `relore/embedding.py`, `relore/ingest/embed.py` | section 6.1's vector tier: the model behind `[embed]` (server only — invariant 1) and the `relored embed` pass. Postgres only, off unless `RELORE_EMBED_MODEL` is set. **A search reads only rows whose `embedding_model` is the configured model**, so a rewritten document's old vector is unreachable, not merely stale; the write is guarded on `content_hash` for the same reason |
 | `relore/code/` | the lens, in **both** binaries; `providers/` is one module per language, `registry.py` the entry-point seam |
 | `relore/security/` | untrusted-content envelope, secret redaction |
-| `relore/bench/` | §10's benchmark: `dataset.py` the frozen set, `mine.py` the candidates, `judge.py` the label fold, `run.py` the runner and the two baselines, `corpus.py` §13's pre-cutoff export and the signal-table post-filter |
+| `relore/bench/` | §10's benchmark: `dataset.py` the frozen set, `mine.py` the candidates, `judge.py` the label fold, `run.py` the runner and the two baselines, `corpus.py` §13's pre-cutoff export and the signal-table post-filter (now a cross-check on `first_seen_at`) |
 | `relore/render.py` | dicts in, text out. **One renderer**, shared by the CLI and the UI's raw view — stdlib only, which is what lets it sit on both sides of the boundary |
 | `relore/guidance.py` | the prose that describes the verbs. **One owner**, rendered into `--help` and the page, and the source of the verb list `tests/unit/test_prose_surfaces.py` holds `docs/cli.md` and the skill to. Text and a lazy parser read, nothing else |
 | `relore/cli.py` | the client. Imports none of the above except `code`, `render` and `security` |
