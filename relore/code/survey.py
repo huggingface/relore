@@ -26,9 +26,10 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import os
 import re
-import textwrap
+import tokenize
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
@@ -64,7 +65,8 @@ class Copy:
     qualname: str
     start_line: int
     end_line: int | None
-    #: The exact text, indentation stripped. Reported, never grouped on unless asked:
+    #: The exact text, the definition's own indentation stripped. Reported, never grouped
+    #: on unless asked:
     #: it is what tells a reader that two members of one shape are not byte-identical.
     body_hash: str
     #: What this copy *does*, and the key :attr:`CopiesResult.groups` uses. Equal to
@@ -127,15 +129,17 @@ def grep(root: str, pattern: str, *, path_glob: str | None = None) -> GrepResult
 def copies(root: str, symbol: str, *, exact: bool = False) -> CopiesResult:
     """Every definition of ``symbol``, grouped by whether the bodies agree.
 
-    Indentation is stripped either way, so a function lifted into a class groups with its
-    original rather than reading as a divergence. Beyond that, ``exact=False`` -- the
+    The definition's own indentation is stripped either way, so a function lifted into a
+    class groups with its original rather than reading as a divergence; indentation inside
+    the body is kept, since in Python it is control flow, and a multi-line string's
+    content is kept as written. Beyond that, ``exact=False`` -- the
     default -- groups on what the body computes: see :func:`_shape` for what is normalized
     away and why the alternative did not work on generated code.
     """
     result = CopiesResult(symbol=symbol, exact=exact)
     for path, definition, source in _definitions_named(root, symbol):
         body = _body(source, definition)
-        body_hash = _hash(body)
+        body_hash = _hash(body, python=path.endswith(".py"))
         shape = None if exact else _shape(path, body)
         result.copies.append(
             Copy(
@@ -286,7 +290,7 @@ def _shape(path: str, body: list[str]) -> str | None:
     if not path.endswith(".py"):
         return None
     try:
-        tree = ast.parse(textwrap.dedent("\n".join(body)))
+        tree = ast.parse("\n".join(line for line, _starts, _ends in _dedent(body)))
     except (SyntaxError, ValueError):
         return None
     return ast.unparse(_Shape().visit(tree))
@@ -331,9 +335,98 @@ class _Shape(ast.NodeTransformer):
         return node
 
 
-def _hash(body: list[str]) -> str:
-    stripped = "\n".join(line.strip() for line in body if line.strip())
-    return hashlib.sha256(stripped.encode()).hexdigest()[:12]
+def _hash(body: list[str], *, python: bool = True) -> str:
+    """The body's text with blank lines, trailing whitespace and the definition's own
+    indentation removed.
+
+    Only the indentation the definition sits at -- its first line's -- is taken off, so a
+    function lifted into a class still hashes like its original. Indentation *inside* the
+    body is kept: in Python it is control flow, and stripping it made a ``return`` inside
+    an ``if`` hash like one after it (#106). A line that continues a string literal is
+    the literal's content, so it is kept verbatim -- blank, indented or not. Likewise a
+    line that ends inside a literal (the opening line of a multi-line string) keeps its
+    trailing whitespace, which is part of the value; whitespace after a literal closes is
+    still trailing whitespace. Literals are only looked for in Python (``python``); another
+    language's body is all code lines.
+    """
+    lines = [
+        line if ends_inside else line.rstrip()
+        for line, starts_inside, ends_inside in _dedent(body, python=python)
+        if starts_inside or line.strip()
+    ]
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
+
+
+def _dedent(body: list[str], *, python: bool = True) -> list[tuple[str, bool, bool]]:
+    """Each line with the definition's own indentation removed, whether it begins inside a
+    string literal (continues one), and whether it ends inside one (the literal goes on to
+    the next line).
+
+    A continuation line of a multi-line string is the string's content, not code, so it is
+    left exactly as written: taking the definition's indentation off it changed what the
+    function returns, and a function lifted into a class then stopped matching its
+    original. Only code lines lose the first line's indentation, and only when they start
+    with it.
+    """
+    starts, ends = _literal_lines(body) if python else (set(), set())
+    first = next((line for line in body if line.strip()), "")
+    prefix = first[: len(first) - len(first.lstrip())]
+    out = []
+    for number, line in enumerate(body):
+        if number in starts:
+            out.append((line, True, number in ends))
+        elif prefix and line.startswith(prefix):
+            out.append((line[len(prefix) :], False, number in ends))
+        else:
+            out.append((line, False, number in ends))
+    return out
+
+
+#: Token types that open and close a literal whose parts are separate tokens -- f-strings
+#: from 3.12, t-strings from 3.14. Before 3.12 an f-string is one ``STRING`` token.
+_LITERAL_START = {
+    getattr(tokenize, name)
+    for name in ("FSTRING_START", "TSTRING_START")
+    if hasattr(tokenize, name)
+}
+_LITERAL_END = {
+    getattr(tokenize, name) for name in ("FSTRING_END", "TSTRING_END") if hasattr(tokenize, name)
+}
+
+
+def _literal_lines(body: list[str]) -> tuple[set[int], set[int]]:
+    """Indexes into ``body`` of the lines that begin inside a string literal, and of the
+    lines that end inside one.
+
+    Read off the tokenizer rather than guessed from quotes, so a ``\"\"\"`` inside a comment
+    or another string does not open anything. A body the tokenizer cannot finish -- not
+    Python, or a fragment -- keeps whatever was found before the error; every other line
+    is treated as code, which is the old rule.
+    """
+    starts: set[int] = set()
+    ends: set[int] = set()
+    depth = 0
+    opened = 0
+    try:
+        for token in tokenize.generate_tokens(io.StringIO("\n".join(body) + "\n").readline):
+            if token.type in _LITERAL_START:
+                if depth == 0:
+                    opened = token.start[0]
+                depth += 1
+            elif token.type in _LITERAL_END and depth:
+                depth -= 1
+                if depth == 0:
+                    starts.update(range(opened, token.end[0]))
+                    ends.update(range(opened - 1, token.end[0] - 1))
+            elif token.type == tokenize.STRING and depth == 0:
+                # Rows are 1-based, so `range(start, end)` is the 0-based indexes of the
+                # rows after the opening one, through the closing one, and
+                # `range(start - 1, end - 1)` those from the opening one up to the closing one.
+                starts.update(range(token.start[0], token.end[0]))
+                ends.update(range(token.start[0] - 1, token.end[0] - 1))
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    return starts, ends
 
 
 def _relative(root: str, path: str) -> str:
