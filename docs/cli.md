@@ -995,7 +995,8 @@ and shared with the web UI for the same reason.
 
 **Prefer `--json`.** It carries everything the text does and nothing a caller has to
 un-format: the comments array, `body_chars`/`body_truncated`, the three file lists,
-`files_total`/`files_collected`/`files_page_gap`, `comments_total` with `comments_machine_suppressed`,
+`files_total`/`files_collected`/`files_page_gap`, `reviews_missing`, `comments_total` with
+`comments_machine_suppressed`,
 `indexed_at`, `selection`, per-hit `score` with its
 `breakdown`, and each hit's `document_id`, `source_id`, `chunk_index` and `passages`. The
 code verbs the same way: `grep` carries `files_searched` and `files_with_hits` separately,
@@ -1024,7 +1025,12 @@ call, so "within a version" is something you can rely on rather than hope for:
   its author`, `merged`, `review: approved by @login` — and as `closed (duplicate) by
   @login` in an `inflight` row's state column. The review line is printed even when the
   thread has no comments, which is the only thing that tells `-- 0 of 0 comments --` apart
-  from *approved without typing*;
+  from *approved without typing*. When GitHub returned a review entry as null, the missing
+  review may have been the decisive one, so the line says the status is from partial
+  reviews (`review: approved by @login — from partial reviews: 1 review entry came back
+  empty and may hold a verdict`, or `no approval or block among the reviews collected`
+  instead of `nobody has approved or blocked it`); `reviews_missing` in `--json` is the
+  count;
 - the comment head line names every reason a comment is not on the page — the cap, the
   sampling, the focus, and the trust tier — and ends with what the thread is current to. A
   count printed after a filter, with the filter unmentioned, is the failure this whole

@@ -106,6 +106,24 @@ def test_a_review_decision_is_shown_with_no_comments_at_all() -> None:
     assert "review: approved by @ydshieh" in out
 
 
+def test_partial_reviews_qualify_the_review_status() -> None:
+    """A review entry GitHub returned as null may have held the verdict, so no status is
+    stated as if the list were whole (huggingface/relore#120)."""
+    gap = "1 review entry came back empty and may hold a verdict"
+    out = render_thread(_thread(state="open", reviews_missing=1))
+    assert "nobody has approved or blocked it" not in out
+    assert f"review: no approval or block among the reviews collected — {gap}" in out
+
+    out = render_thread(_thread(state="open", requested_reviewers=["vasqu"], reviews_missing=1))
+    assert f"review: requested from @vasqu, no verdict among the reviews collected — {gap}" in out
+    assert "no verdict yet" not in out
+
+    out = render_thread(
+        _thread(review_decision="approved", review_decision_by=["ydshieh"], reviews_missing=1)
+    )
+    assert f"review: approved by @ydshieh — from partial reviews: {gap}" in out
+
+
 def test_an_open_pull_request_nobody_has_reviewed_says_that() -> None:
     out = render_thread(_thread(state="open", requested_reviewers=["vasqu"]))
     assert "review: requested from @vasqu, no verdict yet" in out

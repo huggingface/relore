@@ -291,6 +291,15 @@ def _events(
     if decision:
         out["review_decision"] = decision
         out["review_decision_by"] = deciders
+    # A null review entry is skipped (#120), but it is a review the decision above never
+    # saw, and it may have been the decisive one: a later approval, or a block. Counted so
+    # the thread can say its review status rests on partial reviews instead of reading
+    # "nobody has approved or blocked it" off a list with a hole in it.
+    missing = sum(
+        1 for node in ((detail or {}).get("reviews") or {}).get("nodes") or [] if not node
+    )
+    if missing:
+        out["reviews_missing"] = missing
     return out
 
 

@@ -566,12 +566,27 @@ def _event_lines(thread: dict[str, Any]) -> list[str]:
 
     decision, by = thread.get("review_decision"), thread.get("review_decision_by") or []
     requested = thread.get("requested_reviewers") or []
+    # A review entry GitHub returned as null may have held the decisive verdict, so with
+    # one missing the status is qualified rather than stated (huggingface/relore#120).
+    missing = int(thread.get("reviews_missing") or 0)
+    gap = (
+        f"{missing} review entr{'y' if missing == 1 else 'ies'} came back empty and may "
+        "hold a verdict"
+    )
     if decision:
         who = ", ".join(f"@{login}" for login in by)
-        lines.append(f"review: {decision.replace('_', ' ')}" + (f" by {who}" if who else ""))
+        line = f"review: {decision.replace('_', ' ')}" + (f" by {who}" if who else "")
+        lines.append(f"{line} — from partial reviews: {gap}" if missing else line)
     elif requested:
         who = ", ".join(f"@{login}" for login in requested)
-        lines.append(f"review: requested from {who}, no verdict yet")
+        if missing:
+            lines.append(
+                f"review: requested from {who}, no verdict among the reviews collected — {gap}"
+            )
+        else:
+            lines.append(f"review: requested from {who}, no verdict yet")
+    elif thread.get("type") == "pr" and missing:
+        lines.append(f"review: no approval or block among the reviews collected — {gap}")
     elif thread.get("type") == "pr" and thread.get("state") == "open":
         lines.append("review: nobody has approved or blocked it")
     return lines

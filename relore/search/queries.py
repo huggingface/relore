@@ -385,6 +385,9 @@ class ThreadView:
     review_decision: str | None = None
     review_decision_by: tuple[str, ...] = ()
     requested_reviewers: tuple[str, ...] = ()
+    #: Review entries GitHub returned as null, which the decision could not read: when
+    #: nonzero the decision (or its absence) rests on partial reviews (huggingface/relore#120).
+    reviews_missing: int = 0
     #: Comments, not documents. A long comment is several documents, so counting rows
     #: overstated the thread and made ``10 of 89 comments`` a count of two different
     #: things (huggingface/relore#18).

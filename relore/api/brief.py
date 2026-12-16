@@ -61,6 +61,7 @@ _HEAD_KEYS = (
     "review_decision",
     "review_decision_by",
     "requested_reviewers",
+    "reviews_missing",
     "files_total",
     "files_collected",
     "comments_total",

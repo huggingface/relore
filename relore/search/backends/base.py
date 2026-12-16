@@ -864,6 +864,7 @@ class SearchBackend(ABC):
             review_decision=meta.get("review_decision"),
             review_decision_by=tuple(meta.get("review_decision_by") or ()),
             requested_reviewers=tuple(meta.get("requested_reviewers") or ()),
+            reviews_missing=int(meta.get("reviews_missing") or 0),
             total_documents=page.total,
             machine_suppressed=page.suppressed,
             indexed_at=row.indexed_at,

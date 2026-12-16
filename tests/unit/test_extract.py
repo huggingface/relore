@@ -308,9 +308,12 @@ def test_commits_come_from_the_pr_pass_and_never_from_prose() -> None:
 def test_changed_files_skip_a_null_entry_in_the_file_list() -> None:
     detail = {"files": {"nodes": [None, {"path": "src/mod.py", "changeType": "ADDED"}]}}
 
-    assert _signals("nothing here", detail=detail).files == [
-        {"path": "src/mod.py", "change_type": "ADDED", "source": "changed"}
-    ]
+    # Only the fields this regression is about, so a new field on a file entry does not
+    # break the test.
+    assert [
+        (f["path"], f["change_type"], f["source"])
+        for f in _signals("nothing here", detail=detail).files
+    ] == [("src/mod.py", "ADDED", "changed")]
 
 
 def test_commits_skip_a_null_entry_in_the_commit_list() -> None:
@@ -324,8 +327,8 @@ def test_commits_skip_a_null_entry_in_the_commit_list() -> None:
         }
     }
 
-    assert _signals("nothing here", detail=detail).commits == [
-        {"sha": "abc1234", "message": "fix it"}
+    assert [(c["sha"], c["message"]) for c in _signals("nothing here", detail=detail).commits] == [
+        ("abc1234", "fix it")
     ]
 
 

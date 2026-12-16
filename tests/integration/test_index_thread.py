@@ -375,6 +375,71 @@ def test_a_null_review_in_the_per_pr_pass_does_not_stop_its_review_documents(
     assert _documents(engine)[("review", "300")] == "looks right to me"
 
 
+def _rendered_thread(engine: Engine) -> tuple[dict, str]:
+    from relore.api.schemas import thread_json
+    from relore.render import render_thread
+    from relore.search import open_backend
+
+    view = open_backend(engine).thread(REPO, 1)
+    assert view is not None
+    payload = thread_json(view)
+    return payload, render_thread({"thread": payload})
+
+
+def test_an_open_pr_whose_only_review_came_back_null_does_not_say_nobody_reviewed(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    """`reviews.nodes = [null]`: the missing entry may have been an approval or a block,
+    so the thread must not read "nobody has approved or blocked it" off it
+    (huggingface/relore#120)."""
+    fake.add_pr(1, state="open")
+    _index(engine, fake, 1)
+
+    _derive_with_pr_details(engine, {"reviews": {"nodes": [None]}})
+
+    assert _thread_metadata(engine)["reviews_missing"] == 1
+    payload, out = _rendered_thread(engine)
+    assert payload["reviews_missing"] == 1
+    assert "nobody has approved or blocked it" not in out
+    assert (
+        "review: no approval or block among the reviews collected — 1 review entry came back "
+        "empty and may hold a verdict"
+    ) in out
+
+
+def test_a_decision_read_past_a_null_review_says_it_is_from_partial_reviews(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    """A later block could sit in the null entry, so an approval read around it is
+    qualified, not stated."""
+    fake.add_pr(1, state="open")
+    _index(engine, fake, 1)
+
+    _derive_with_pr_details(engine, {"reviews": {"nodes": [_GRAPHQL_REVIEW, None, None]}})
+
+    _payload, out = _rendered_thread(engine)
+    assert (
+        "review: approved by @ydshieh — from partial reviews: 2 review entries came back "
+        "empty and may hold a verdict"
+    ) in out
+
+
+def test_an_open_pr_with_complete_reviews_still_says_nobody_reviewed(
+    engine: Engine, fake: FakeGitHub
+) -> None:
+    """The contrast: no null entry, no decisive review -- the plain sentence stands."""
+    fake.add_pr(1, state="open")
+    _index(engine, fake, 1)
+
+    _derive_with_pr_details(engine, {"reviews": {"nodes": []}})
+
+    assert "reviews_missing" not in _thread_metadata(engine)
+    payload, out = _rendered_thread(engine)
+    assert payload["reviews_missing"] == 0
+    assert "review: nobody has approved or blocked it" in out
+    assert "partial" not in out
+
+
 def test_a_null_file_entry_keeps_the_count_and_drops_the_path_order_cut(
     engine: Engine, fake: FakeGitHub
 ) -> None:

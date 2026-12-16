@@ -314,6 +314,9 @@ def thread_json(view: ThreadView, *, compact: bool = False) -> dict[str, Any]:
         "review_decision": view.review_decision,
         "review_decision_by": list(view.review_decision_by),
         "requested_reviewers": list(view.requested_reviewers),
+        # Review entries that came back null: the decision above is from partial reviews
+        # when this is nonzero (huggingface/relore#120).
+        "reviews_missing": view.reviews_missing,
         "body": view.body,
         # A cap a caller cannot see is a cap a caller reads as the whole document. `full`
         # serves the rest; these two say whether there is a rest.
