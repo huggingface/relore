@@ -135,11 +135,10 @@ spec:
               mountPath: {{ .Values.clones.path }}
             {{- end }}
           {{- end }}
-          # `/healthz`, not `/metrics` or `/api/v1/status`. `/metrics` counts every row of
-          # the index, which takes about a second on a full history: under load it ran past
-          # the timeout and liveness restarted a healthy process. Status also needs a
-          # bearer token whenever tokens are configured (section 7), so probing it would
-          # change meaning with the auth mode. `/healthz` needs neither.
+          # `/healthz`, which does no database work: a probe that waits on queries fails
+          # under load, and liveness then restarts a healthy process. Not
+          # `/api/v1/status`: it queries, and needs a bearer token whenever tokens are
+          # configured (section 7), so probing it would change meaning with the auth mode.
           readinessProbe:
             httpGet:
               path: /healthz

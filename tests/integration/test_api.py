@@ -761,7 +761,7 @@ def test_metrics_needs_no_token_and_carries_no_content(engine: Engine, fake) -> 
 
     body = client.get("/metrics").text
 
-    assert "relore_threads 1" in body
+    assert "relore_denied_total 0" in body
     assert "secret-looking" not in body
 
 
@@ -896,7 +896,7 @@ def test_the_probe_and_the_page_are_outside_the_rule(engine: Engine) -> None:
     assert bare.get("/").status_code == 200
 
 
-def test_the_probe_does_not_touch_the_database(
+def test_the_probe_and_metrics_do_not_touch_the_database(
     engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A probe that queries fails when queries are slow, and the restart that follows
@@ -904,13 +904,12 @@ def test_the_probe_does_not_touch_the_database(
     bare = TestClient(build_app(engine))
 
     def refuse(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the probe opened a connection")
+        raise AssertionError("opened a connection")
 
     monkeypatch.setattr(type(engine), "connect", refuse)
 
-    with pytest.raises(AssertionError):
-        bare.get("/metrics")
     assert bare.get("/healthz").text == "ok"
+    assert bare.get("/metrics").status_code == 200
 
 
 def test_the_answer_is_above_the_guide_on_the_page(client: TestClient) -> None:

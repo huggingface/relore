@@ -771,8 +771,7 @@ def build_app(
         """The deployment's probe: is this process answering?
 
         No database, and ``async`` so it needs no worker thread: slow queries must not
-        fail it. ``/metrics`` was the probe until its row counts took a second on a full
-        index, which is the kubelet's default timeout, and busy pods were restarted.
+        fail it, or liveness restarts a healthy pod.
         """
         return "ok"
 
@@ -821,17 +820,9 @@ def _now() -> str:
 
 
 def _prometheus(deps: Deps) -> str:
-    state = deps.status()
+    """This process's own counters. Index sizes and high-water marks are in ``status``:
+    counting a full index takes about a second, too much for something polled."""
     lines = [
-        "# HELP relore_threads Indexed threads.",
-        "# TYPE relore_threads gauge",
-        f"relore_threads {state['threads']}",
-        "# HELP relore_documents Indexed documents.",
-        "# TYPE relore_documents gauge",
-        f"relore_documents {state['documents']}",
-        "# HELP relore_raw_objects Staged raw API objects.",
-        "# TYPE relore_raw_objects gauge",
-        f"relore_raw_objects {state['raw_objects']}",
         "# HELP relore_requests_total Requests served, by path.",
         "# TYPE relore_requests_total counter",
     ]
@@ -845,18 +836,7 @@ def _prometheus(deps: Deps) -> str:
         "# HELP relore_rate_limited_total Requests rejected by a rate limit.",
         "# TYPE relore_rate_limited_total counter",
         f"relore_rate_limited_total {deps.counters['rate_limited']}",
-        "# HELP relore_pass_high_water_seconds Per-pass high-water mark (section 5.2).",
-        "# TYPE relore_pass_high_water_seconds gauge",
     ]
-    for row in state["passes"]:
-        if row["high_water"]:
-            import datetime as dt
-
-            moment = dt.datetime.fromisoformat(row["high_water"])
-            lines.append(
-                f'relore_pass_high_water_seconds{{repo="{row["repo"]}",pass="{row["pass"]}"}} '
-                f"{moment.timestamp():.0f}"
-            )
     return "\n".join(lines) + "\n"
 
 
