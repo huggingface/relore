@@ -886,13 +886,31 @@ def test_every_response_names_the_version_that_served_it(client: TestClient) -> 
 
 
 def test_the_probe_and_the_page_are_outside_the_rule(engine: Engine) -> None:
-    """`/metrics` is the deployment's liveness probe (section 14.2) and `/` is how a
+    """`/healthz` is the deployment's liveness probe (section 14.2) and `/` is how a
     browser gets the current page in the first place: failing either on a version skew
     would break the two things that recover from one."""
     bare = TestClient(build_app(engine))
 
+    assert bare.get("/healthz").status_code == 200
     assert bare.get("/metrics").status_code == 200
     assert bare.get("/").status_code == 200
+
+
+def test_the_probe_does_not_touch_the_database(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A probe that queries fails when queries are slow, and the restart that follows
+    drops every request in flight."""
+    bare = TestClient(build_app(engine))
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the probe opened a connection")
+
+    monkeypatch.setattr(type(engine), "connect", refuse)
+
+    with pytest.raises(AssertionError):
+        bare.get("/metrics")
+    assert bare.get("/healthz").text == "ok"
 
 
 def test_the_answer_is_above_the_guide_on_the_page(client: TestClient) -> None:

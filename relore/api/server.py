@@ -230,9 +230,9 @@ def build_app(
         holding a stale client and a stale token is told the actionable thing rather than
         the first thing.
 
-        ``/`` and ``/metrics`` are outside the rule on purpose: the page is how a browser
-        *gets* the current client, and ``/metrics`` is the deployment's probe (section
-        14.2), which must not fail on a version skew it cannot fix.
+        ``/``, ``/healthz`` and ``/metrics`` are outside the rule on purpose: the page is
+        how a browser *gets* the current client, and the other two are read by the
+        deployment (section 14.2), which must not fail on a version skew it cannot fix.
         """
         if request.url.path.startswith("/api/v1/"):
             mismatch = explain(request.headers.get(CLIENT_HEADER))
@@ -765,6 +765,16 @@ def build_app(
         with deps.labels_path.open("a") as handle:
             handle.write(json.dumps(row) + "\n")
         return _json({"labelled": row})
+
+    @app.get("/healthz", response_class=PlainTextResponse)
+    async def healthz() -> str:
+        """The deployment's probe: is this process answering?
+
+        No database, and ``async`` so it needs no worker thread: slow queries must not
+        fail it. ``/metrics`` was the probe until its row counts took a second on a full
+        index, which is the kubelet's default timeout, and busy pods were restarted.
+        """
+        return "ok"
 
     @app.get("/metrics", response_class=PlainTextResponse)
     def metrics() -> Response:
