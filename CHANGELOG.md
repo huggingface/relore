@@ -15,6 +15,13 @@ The client and daemon must run the same version.
 
 ### Fixed
 
+- A busy daemon failed its health check and was restarted. The chart probes a new
+  `/healthz`, which does no database work, instead of `/metrics`, which took about a
+  second to count every row of a full index. The chart needs an image that has the
+  endpoint.
+- `/metrics` no longer queries the database: `relore_threads`, `relore_documents`,
+  `relore_raw_objects` and `relore_pass_high_water_seconds` are gone. `relore status`
+  still reports them.
 - `copies` keeps indentation inside a body when grouping, in both the default and
   `--exact` modes: only the definition's own indentation is removed, so a `return` inside
   an `if` no longer groups with one after it (#106). A function lifted into a class still

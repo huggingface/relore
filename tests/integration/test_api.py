@@ -867,7 +867,7 @@ def test_metrics_needs_no_token_and_carries_no_content(engine: Engine, fake) -> 
 
     body = client.get("/metrics").text
 
-    assert "relore_threads 1" in body
+    assert "relore_denied_total 0" in body
     assert "secret-looking" not in body
 
 
@@ -992,13 +992,30 @@ def test_every_response_names_the_version_that_served_it(client: TestClient) -> 
 
 
 def test_the_probe_and_the_page_are_outside_the_rule(engine: Engine) -> None:
-    """`/metrics` is the deployment's liveness probe (section 14.2) and `/` is how a
+    """`/healthz` is the deployment's liveness probe (section 14.2) and `/` is how a
     browser gets the current page in the first place: failing either on a version skew
     would break the two things that recover from one."""
     bare = TestClient(build_app(engine))
 
+    assert bare.get("/healthz").status_code == 200
     assert bare.get("/metrics").status_code == 200
     assert bare.get("/").status_code == 200
+
+
+def test_the_probe_and_metrics_do_not_touch_the_database(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A probe that queries fails when queries are slow, and the restart that follows
+    drops every request in flight."""
+    bare = TestClient(build_app(engine))
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("opened a connection")
+
+    monkeypatch.setattr(type(engine), "connect", refuse)
+
+    assert bare.get("/healthz").text == "ok"
+    assert bare.get("/metrics").status_code == 200
 
 
 def test_the_answer_is_above_the_guide_on_the_page(client: TestClient) -> None:

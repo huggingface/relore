@@ -135,26 +135,24 @@ spec:
               mountPath: {{ .Values.clones.path }}
             {{- end }}
           {{- end }}
-          # `/metrics`, not `/api/v1/status`. Status requires a bearer token whenever
-          # tokens are configured (section 7 scopes every endpoint that returns
-          # content), so a probe against it gets 401, readiness never passes and
-          # liveness restarts a perfectly healthy process. That it happens to answer
-          # under `api.trustNetwork` is not a reason to probe it: the probe must not
-          # change meaning with the auth mode. `/metrics` is unauthenticated on purpose
-          # -- it carries counts, never content -- which makes it the one endpoint a
-          # kubelet can ask either way.
+          # `/healthz`, which does no database work: a probe that waits on queries fails
+          # under load, and liveness then restarts a healthy process. Not
+          # `/api/v1/status`: it queries, and needs a bearer token whenever tokens are
+          # configured (section 7), so probing it would change meaning with the auth mode.
           readinessProbe:
             httpGet:
-              path: /metrics
+              path: /healthz
               port: http
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
-              path: /metrics
+              path: /healthz
               port: http
             initialDelaySeconds: 20
             periodSeconds: 30
+            timeoutSeconds: 5
           resources: {{ toYaml .Values.serve.resources | nindent 12 }}
       {{- if or .Values.labels.enabled .Values.clones.enabled }}
       volumes:

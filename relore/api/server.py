@@ -230,9 +230,9 @@ def build_app(
         holding a stale client and a stale token is told the actionable thing rather than
         the first thing.
 
-        ``/`` and ``/metrics`` are outside the rule on purpose: the page is how a browser
-        *gets* the current client, and ``/metrics`` is the deployment's probe (section
-        14.2), which must not fail on a version skew it cannot fix.
+        ``/``, ``/healthz`` and ``/metrics`` are outside the rule on purpose: the page is
+        how a browser *gets* the current client, and the other two are read by the
+        deployment (section 14.2), which must not fail on a version skew it cannot fix.
         """
         if request.url.path.startswith("/api/v1/"):
             mismatch = explain(request.headers.get(CLIENT_HEADER))
@@ -766,6 +766,15 @@ def build_app(
             handle.write(json.dumps(row) + "\n")
         return _json({"labelled": row})
 
+    @app.get("/healthz", response_class=PlainTextResponse)
+    async def healthz() -> str:
+        """The deployment's probe: is this process answering?
+
+        No database, and ``async`` so it needs no worker thread: slow queries must not
+        fail it, or liveness restarts a healthy pod.
+        """
+        return "ok"
+
     @app.get("/metrics", response_class=PlainTextResponse)
     def metrics() -> Response:
         """Unauthenticated on purpose: it carries counts, never content."""
@@ -811,17 +820,9 @@ def _now() -> str:
 
 
 def _prometheus(deps: Deps) -> str:
-    state = deps.status()
+    """This process's own counters. Index sizes and high-water marks are in ``status``:
+    counting a full index takes about a second, too much for something polled."""
     lines = [
-        "# HELP relore_threads Indexed threads.",
-        "# TYPE relore_threads gauge",
-        f"relore_threads {state['threads']}",
-        "# HELP relore_documents Indexed documents.",
-        "# TYPE relore_documents gauge",
-        f"relore_documents {state['documents']}",
-        "# HELP relore_raw_objects Staged raw API objects.",
-        "# TYPE relore_raw_objects gauge",
-        f"relore_raw_objects {state['raw_objects']}",
         "# HELP relore_requests_total Requests served, by path.",
         "# TYPE relore_requests_total counter",
     ]
@@ -835,18 +836,7 @@ def _prometheus(deps: Deps) -> str:
         "# HELP relore_rate_limited_total Requests rejected by a rate limit.",
         "# TYPE relore_rate_limited_total counter",
         f"relore_rate_limited_total {deps.counters['rate_limited']}",
-        "# HELP relore_pass_high_water_seconds Per-pass high-water mark (section 5.2).",
-        "# TYPE relore_pass_high_water_seconds gauge",
     ]
-    for row in state["passes"]:
-        if row["high_water"]:
-            import datetime as dt
-
-            moment = dt.datetime.fromisoformat(row["high_water"])
-            lines.append(
-                f'relore_pass_high_water_seconds{{repo="{row["repo"]}",pass="{row["pass"]}"}} '
-                f"{moment.timestamp():.0f}"
-            )
     return "\n".join(lines) + "\n"
 
 
