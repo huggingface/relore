@@ -177,6 +177,10 @@ def hit_json(hit: Hit, *, compact: bool = False) -> dict[str, Any]:
             merged=hit.merged,
             state_reason=hit.state_reason,
             review_decision=hit.review_decision,
+            # Null review entries: the decision is from partial reviews when nonzero
+            # (huggingface/relore#120). Inside this block, so a historical search, which
+            # carries no current outcome, still omits it.
+            reviews_missing=hit.reviews_missing,
         )
     # Absent rather than 1 where nobody counted: corpus-wide search does not pay for the
     # aggregate, and "1 of 1" would be a claim it cannot make.
@@ -208,6 +212,7 @@ def claim_json(claim: Claim) -> dict[str, Any]:
         "state_reason": claim.state_reason,
         "closed_by": claim.closed_by,
         "review_decision": claim.review_decision,
+        "reviews_missing": claim.reviews_missing,
         "age": claim.age,
         "date": render_stamp(claim.created_at),
         "relationship": claim.relationship,
@@ -321,6 +326,9 @@ def thread_json(view: ThreadView, *, compact: bool = False) -> dict[str, Any]:
         "review_decision": view.review_decision,
         "review_decision_by": list(view.review_decision_by),
         "requested_reviewers": list(view.requested_reviewers),
+        # Review entries that came back null: the decision above is from partial reviews
+        # when this is nonzero (huggingface/relore#120).
+        "reviews_missing": view.reviews_missing,
         "body": view.body,
         # A cap a caller cannot see is a cap a caller reads as the whole document. `full`
         # serves the rest; these two say whether there is a rest.
@@ -342,6 +350,9 @@ def thread_json(view: ThreadView, *, compact: bool = False) -> dict[str, Any]:
         # touched.
         "files_total": view.files_total,
         "files_collected": view.files_collected,
+        # The collected page had a null entry: a gap inside it, so it is not "the first N
+        # in path order" and the cut point is not a boundary (huggingface/relore#120).
+        "files_page_gap": view.files_page_gap,
         "links": [dict(link) for link in view.links],
         # Named so the cap is visible in the response rather than inferred from a short
         # list: a caller that cannot tell truncation from a quiet thread will read ten

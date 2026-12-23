@@ -305,6 +305,33 @@ def test_commits_come_from_the_pr_pass_and_never_from_prose() -> None:
     assert _signals("reverted in deadbeef").commits == []
 
 
+def test_changed_files_skip_a_null_entry_in_the_file_list() -> None:
+    detail = {"files": {"nodes": [None, {"path": "src/mod.py", "changeType": "ADDED"}]}}
+
+    # Only the fields this regression is about, so a new field on a file entry does not
+    # break the test.
+    assert [
+        (f["path"], f["change_type"], f["source"])
+        for f in _signals("nothing here", detail=detail).files
+    ] == [("src/mod.py", "ADDED", "changed")]
+
+
+def test_commits_skip_a_null_entry_in_the_commit_list() -> None:
+    detail = {
+        "commits": {
+            "nodes": [
+                None,
+                {"commit": {"oid": "abc1234", "messageHeadline": "fix it"}},
+                {"commit": None},
+            ]
+        }
+    }
+
+    assert [(c["sha"], c["message"]) for c in _signals("nothing here", detail=detail).commits] == [
+        ("abc1234", "fix it")
+    ]
+
+
 # -- redaction -------------------------------------------------------------
 
 

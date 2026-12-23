@@ -155,13 +155,34 @@ def _filters_applied(query: dict[str, Any]) -> list[str]:
     return applied
 
 
+def _review_verdict(head: dict[str, Any]) -> str | None:
+    """``approved``, or ``approved — from partial reviews: 1 review entry missing``.
+
+    A review entry GitHub returned as null may have held a later block, so a verdict read
+    around one is qualified wherever it is shown, not only on ``thread``
+    (huggingface/relore#120).
+    """
+    decision = head.get("review_decision")
+    if not decision:
+        return None
+    verdict = decision.replace("_", " ")
+    missing = int(head.get("reviews_missing") or 0)
+    if missing:
+        entries = f"{missing} review entr{'y' if missing == 1 else 'ies'}"
+        verdict += f" — from partial reviews: {entries} missing"
+    return verdict
+
+
 def _hit_outcome(hit: dict[str, Any]) -> str:
     state = hit.get("state")
     parts = ["merged" if hit.get("merged") else state]
     if state == "closed" and hit.get("merged") is False:
         parts.append("unmerged")
-    parts.extend((hit.get("state_reason"), hit.get("review_decision")))
-    return ", ".join(part.replace("_", " ") for part in parts if part)
+    parts.append(hit.get("state_reason"))
+    parts = [part.replace("_", " ") for part in parts if part]
+    if verdict := _review_verdict(hit):
+        parts.append(verdict)
+    return ", ".join(parts)
 
 
 def _hit_lines(index: int, hit: dict[str, Any], note: str = "") -> list[str]:
@@ -548,8 +569,8 @@ def _claim_state(claim: dict[str, Any]) -> list[str]:
             parts.append(f"({reason.replace('_', ' ')})")
         if closer:
             parts.append("by its author" if closer == claim.get("author") else f"by @{closer}")
-    elif claim.get("review_decision"):
-        parts.append(f"({claim['review_decision'].replace('_', ' ')})")
+    elif verdict := _review_verdict(claim):
+        parts.append(f"({verdict})")
     return parts
 
 
@@ -575,12 +596,27 @@ def _event_lines(thread: dict[str, Any]) -> list[str]:
 
     decision, by = thread.get("review_decision"), thread.get("review_decision_by") or []
     requested = thread.get("requested_reviewers") or []
+    # A review entry GitHub returned as null may have held the decisive verdict, so with
+    # one missing the status is qualified rather than stated (huggingface/relore#120).
+    missing = int(thread.get("reviews_missing") or 0)
+    gap = (
+        f"{missing} review entr{'y' if missing == 1 else 'ies'} came back empty and may "
+        "hold a verdict"
+    )
     if decision:
         who = ", ".join(f"@{login}" for login in by)
-        lines.append(f"review: {decision.replace('_', ' ')}" + (f" by {who}" if who else ""))
+        line = f"review: {decision.replace('_', ' ')}" + (f" by {who}" if who else "")
+        lines.append(f"{line} — from partial reviews: {gap}" if missing else line)
     elif requested:
         who = ", ".join(f"@{login}" for login in requested)
-        lines.append(f"review: requested from {who}, no verdict yet")
+        if missing:
+            lines.append(
+                f"review: requested from {who}, no verdict among the reviews collected — {gap}"
+            )
+        else:
+            lines.append(f"review: requested from {who}, no verdict yet")
+    elif thread.get("type") == "pr" and missing:
+        lines.append(f"review: no approval or block among the reviews collected — {gap}")
     elif thread.get("type") == "pr" and thread.get("state") == "open":
         lines.append("review: nobody has approved or blocked it")
     return lines
@@ -674,11 +710,16 @@ def _file_lines(
             f"changed files: {collected} of {total} collected. TRUNCATED: a path that is "
             "absent here may still have been touched"
         )
-        lines.append(
-            f"  the collected page is the first {collected} in path order, cut after "
-            f"{max(changed)} — a path sorting after that one is absent whether or not the "
-            "thread touched it"
-        )
+        # A null entry in the page is a gap *inside* it (huggingface/relore#120): with
+        # `[a.py, null, c.py]` the missing path may be `b.py`, so naming `c.py` as the cut
+        # would let a reader rule out the very path that is missing. The count and the
+        # surviving paths stand; the prefix claim does not.
+        if not thread.get("files_page_gap"):
+            lines.append(
+                f"  the collected page is the first {collected} in path order, cut after "
+                f"{max(changed)} — a path sorting after that one is absent whether or not "
+                "the thread touched it"
+            )
         if files:
             lines += _path_block(changed, compact=compact, presentation=presentation)
         else:

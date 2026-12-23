@@ -106,6 +106,24 @@ def test_a_review_decision_is_shown_with_no_comments_at_all() -> None:
     assert "review: approved by @ydshieh" in out
 
 
+def test_partial_reviews_qualify_the_review_status() -> None:
+    """A review entry GitHub returned as null may have held the verdict, so no status is
+    stated as if the list were whole (huggingface/relore#120)."""
+    gap = "1 review entry came back empty and may hold a verdict"
+    out = render_thread(_thread(state="open", reviews_missing=1))
+    assert "nobody has approved or blocked it" not in out
+    assert f"review: no approval or block among the reviews collected — {gap}" in out
+
+    out = render_thread(_thread(state="open", requested_reviewers=["vasqu"], reviews_missing=1))
+    assert f"review: requested from @vasqu, no verdict among the reviews collected — {gap}" in out
+    assert "no verdict yet" not in out
+
+    out = render_thread(
+        _thread(review_decision="approved", review_decision_by=["ydshieh"], reviews_missing=1)
+    )
+    assert f"review: approved by @ydshieh — from partial reviews: {gap}" in out
+
+
 def test_an_open_pull_request_nobody_has_reviewed_says_that() -> None:
     out = render_thread(_thread(state="open", requested_reviewers=["vasqu"]))
     assert "review: requested from @vasqu, no verdict yet" in out
@@ -141,6 +159,22 @@ def test_a_truncated_file_list_names_the_path_it_was_cut_after() -> None:
     for out in (render_thread(payload), render_thread(payload, compact=True)):
         assert "cut after src/a/two.py" in out
         assert "absent whether or not the thread touched it" in out
+
+
+def test_a_file_page_with_a_null_entry_names_no_path_order_cut() -> None:
+    """A null entry in the diff's page is a hole *inside* the collected range, not past
+    it: with `[a.py, null, c.py]` of 3, the missing path may be `b.py`, so "cut after
+    c.py" would let a reader rule out the very path that is missing. The count and the
+    surviving paths stay; the prefix claim goes (huggingface/relore#120)."""
+    payload = _thread(
+        files_changed=["a.py", "c.py"], files_total=3, files_collected=2, files_page_gap=True
+    )
+
+    for out in (render_thread(payload, files=True), render_thread(payload, compact=True)):
+        assert "2 of 3 collected" in out and "TRUNCATED" in out
+        assert "cut after" not in out
+        assert "path order" not in out
+    assert "a.py, c.py" in render_thread(payload, files=True)
 
 
 def test_compact_serves_a_truncated_file_list_as_its_shape() -> None:
@@ -1065,6 +1099,31 @@ def test_inflight_says_how_a_closed_claimant_was_closed() -> None:
 
     assert "closed by its author" in withdrawn
     assert "closed (duplicate) by @ydshieh" in duplicate
+
+
+def test_inflight_qualifies_a_verdict_read_past_a_null_review() -> None:
+    """A review entry GitHub returned as null could have been a later block
+    (huggingface/relore#120)."""
+    claim = {
+        "repo": "owner/name",
+        "number": 48672,
+        "type": "pr",
+        "title": "fix it",
+        "author": "blipbyte",
+        "state": "open",
+        "draft": False,
+        "merged": False,
+        "age": "8h",
+        "relationship": "closes",
+        "review_decision": "approved",
+    }
+    page = {"repo": "owner/name", "number": 48630, "claims_total": 1, "links_indexed": 12}
+    whole = render_inflight({**page, "claims": [claim]})
+    partial = render_inflight({**page, "claims": [{**claim, "reviews_missing": 2}]})
+
+    assert "(approved)" in whole
+    assert "partial" not in whole
+    assert "(approved — from partial reviews: 2 review entries missing)" in partial
 
 
 def test_inflight_distinguishes_a_clean_answer_from_an_unanswerable_one() -> None:

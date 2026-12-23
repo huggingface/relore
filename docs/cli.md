@@ -500,6 +500,9 @@ mentioned in the discussion: 5 — named by somebody, NOT the diff. A bare filen
   GitHub serves a diff in path order, so `100 of 323` means every path sorting after the
   one named on the second line is missing whatever the thread touched. On `#39847` that
   boundary fell at `gemma3`, which is why a reader looking for `gpt_neox` found nothing.
+  When GitHub's page held a null entry, the gap is *inside* the page rather than after it,
+  so the count and the surviving paths are kept and no cut point is named
+  (`files_page_gap` in `--json`).
 - **anchored** is also the diff — GitHub will not anchor an inline review comment anywhere
   else — and is the one source that can name a path the 100-row cap dropped.
 - **mentioned** is prose: a bare basename, a traceback's path, a file somebody merely
@@ -994,7 +997,8 @@ and shared with the web UI for the same reason.
 
 **Prefer `--json`.** It carries everything the text does and nothing a caller has to
 un-format: the comments array, `body_chars`/`body_truncated`, the three file lists,
-`files_total`/`files_collected`, `comments_total` with `comments_machine_suppressed`,
+`files_total`/`files_collected`/`files_page_gap`, `reviews_missing`, `comments_total` with
+`comments_machine_suppressed`,
 `indexed_at`, `selection`, per-hit `score` with its
 `breakdown`, and each hit's `document_id`, `source_id`, `chunk_index` and `passages`. The
 code verbs the same way: `grep` carries `files_searched` and `files_with_hits` separately,
@@ -1023,7 +1027,14 @@ call, so "within a version" is something you can rely on rather than hope for:
   its author`, `merged`, `review: approved by @login` — and as `closed (duplicate) by
   @login` in an `inflight` row's state column. The review line is printed even when the
   thread has no comments, which is the only thing that tells `-- 0 of 0 comments --` apart
-  from *approved without typing*;
+  from *approved without typing*. When GitHub returned a review entry as null, the missing
+  review may have been the decisive one, so the line says the status is from partial
+  reviews (`review: approved by @login — from partial reviews: 1 review entry came back
+  empty and may hold a verdict`, or `no approval or block among the reviews collected`
+  instead of `nobody has approved or blocked it`); `reviews_missing` in `--json` is the
+  count. A `search` hit and an `inflight` claim carry the same `reviews_missing` and
+  qualify the verdict they show (`approved — from partial reviews: 1 review entry
+  missing`); a historical search carries no current review outcome, so neither;
 - the comment head line names every reason a comment is not on the page — the cap, the
   sampling, the focus, and the trust tier — and ends with what the thread is current to. A
   count printed after a filter, with the filter unmentioned, is the failure this whole

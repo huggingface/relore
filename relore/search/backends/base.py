@@ -724,6 +724,7 @@ class SearchBackend(ABC):
             merged=True if current and row.merged_at is not None else meta.get("merged"),
             state_reason=meta.get("state_reason"),
             review_decision=meta.get("review_decision"),
+            reviews_missing=int(meta.get("reviews_missing") or 0),
             repo=row.repo,
             number=int(row.github_number),
             thread_type=row.thread_type,
@@ -857,6 +858,7 @@ class SearchBackend(ABC):
             files_mentioned=paths[MENTIONED],
             files_total=int(changed) if changed is not None else None,
             files_collected=collected,
+            files_page_gap=bool(meta.get("files_page_gap")),
             links=links,
             state_reason=meta.get("state_reason"),
             closed_by=meta.get("closed_by"),
@@ -864,6 +866,7 @@ class SearchBackend(ABC):
             review_decision=meta.get("review_decision"),
             review_decision_by=tuple(meta.get("review_decision_by") or ()),
             requested_reviewers=tuple(meta.get("requested_reviewers") or ()),
+            reviews_missing=int(meta.get("reviews_missing") or 0),
             total_documents=page.total,
             machine_suppressed=page.suppressed,
             indexed_at=row.indexed_at,
@@ -1764,6 +1767,7 @@ def _claim(row: Any, relationship: str) -> Claim:
         state_reason=meta.get("state_reason"),
         closed_by=meta.get("closed_by"),
         review_decision=meta.get("review_decision"),
+        reviews_missing=int(meta.get("reviews_missing") or 0),
     )
 
 
