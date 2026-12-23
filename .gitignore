@@ -21,3 +21,6 @@ __pycache__/
 
 # `infisical init` drops the workspace id here. Never in a repo that may be published.
 .infisical.json
+
+# Local agent tooling state.
+/.serena/

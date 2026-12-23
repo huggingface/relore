@@ -40,7 +40,7 @@ The daemon says which of these it can do rather than asking you to trust a docum
 
 ```
 $ relore status
-version      0.3.20
+version      0.3.21
 backend      postgresql / ts_rank_cd  capabilities: fulltext, weighted
 semantic     BAAI/bge-small-en-v1.5 · 517276 of 517276 documents embedded
 ```
