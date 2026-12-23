@@ -6,15 +6,24 @@ The client and daemon must run the same version.
 
 ## [Unreleased]
 
+## [0.3.21] - 2026-12-23
+
 ### Added
 
 - A weekly `authority` CronJob in the chart (`authority.enabled`, default on): runs
   `relored authority` over every polled repository so people who gained write access since
   the last manual run stop being indexed as `reported`. Only threads whose tier moved are
   re-derived.
+- `search` hits say how a thread ended: state, merged or not, closing reason and review
+  decision, in text and `--json`. A search with `--before` omits them (#76).
+- `status` records a full `relored derive` run by itself (#62).
 
 ### Fixed
 
+- `inflight` recognizes fix claims written as a full issue URL, a Markdown link or
+  `owner/name#N`. Run `relored derive` once to pick them up in threads already indexed (#77).
+- A read, write or pool timeout is reported as a slow response, not as a daemon that cannot
+  be reached (#44).
 - A busy daemon failed its health check and was restarted. The chart probes a new
   `/healthz`, which does no database work, instead of `/metrics`, which took about a
   second to count every row of a full index. The chart needs an image that has the
