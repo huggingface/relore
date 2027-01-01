@@ -179,3 +179,20 @@ def test_the_page_agent_paragraph_is_the_guidance_module() -> None:
     """It was a hardcoded `<pre>`, which is how the best guidance in the project came to
     live only on the surface least likely to arrive intact."""
     assert guidance.agent_paragraph() in unescape(HTML)
+
+
+@pytest.mark.parametrize("surface", [HELP, unescape(HTML)], ids=["help", "page"])
+def test_guidance_routes_tracebacks_before_issue_numbers(surface: str) -> None:
+    """A traceback has no issue number yet; search must be its entry point (#49)."""
+    dispatch = surface.split("WHERE TO START", 1)[1]
+    dispatch = dispatch.split("\n\n", 2)[:2]
+    dispatch = "\n\n".join(dispatch)
+    assert "issue or PR number" in dispatch
+    assert "traceback or test ID" in dispatch
+    assert "file and line" in dispatch
+    assert "change you plan" in dispatch
+    assert "B. Failure without a number" in dispatch
+    failure = dispatch.split("B. Failure without a number", 1)[1]
+    assert failure.index("--symbol") < failure.index("--file")
+    assert "one filter at a time" in failure
+    assert "continue at A" in failure
