@@ -44,6 +44,22 @@ REPO_SCOPED = ("thread", "inflight", "brief", "why", "symbol", "grep", "copies")
 #: flag's *shape* where a runnable value would be a lie.
 PLACEHOLDER_REPO = "<owner/name>"
 
+_START = """\
+WHERE TO START — pick by what you have in hand
+  A. an issue or PR number      → inflight N, then thread N --full
+  B. a traceback or test ID     → search, then A once you have a number
+  C. a file and line            → why PATH:LINE, then grep
+  D. a change you plan to make  → search --kind precedent, then inflight N
+
+B. Failure without a number
+  1. Take the deepest frame in your own code, not library internals. Its class
+     or function is a better anchor than a generic exception message.
+  2. relore search "<descriptive words>" --symbol <ClassOrFunction> --repo <owner/name>
+  3. No hits? Replace --symbol with --file <filename from the traceback>.
+  4. Use one filter at a time: two filters are ANDed and can hide useful hits.
+  5. Once a result gives you a number, continue at A: check inflight before patching."""
+
+
 _ORDER = """\
 TYPICAL ORDER
   1. relore status                       is the index fresh enough to trust?
@@ -104,7 +120,7 @@ def epilog() -> str:
     part that says which one to reach for, and when. Deliberately the same ordering
     :func:`agent_paragraph` teaches, from the same module, so the two cannot drift.
     """
-    return "\n\n".join((_ORDER, _ENVIRONMENT, _EXAMPLES, UNTRUSTED))
+    return "\n\n".join((_START, _ORDER, _ENVIRONMENT, _EXAMPLES, UNTRUSTED))
 
 
 def agent_paragraph(repo: str = PLACEHOLDER_REPO) -> str:
@@ -120,6 +136,8 @@ This project's issue and PR history is indexed and searchable with `relore`.
 Name the repository once and every verb below defaults to it:
 
     export RELORE_REPO={repo}
+
+{_START.replace(PLACEHOLDER_REPO, repo)}
 
 Before you start work on an issue, check whether somebody already is:
 

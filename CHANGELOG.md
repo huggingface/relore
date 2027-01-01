@@ -6,6 +6,11 @@ The client and daemon must run the same version.
 
 ## [Unreleased]
 
+### Added
+
+- CLI help and the agent guidance route readers by the input they have, including a
+  traceback-first search path that joins the issue-number workflow (#49).
+
 ## [0.3.21] - 2026-12-23
 
 ### Added
